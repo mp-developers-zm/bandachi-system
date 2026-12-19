@@ -1,0 +1,12 @@
+# never commit these
+setup/
+*.sql
+.env
+.env.*
+*.pem
+*.key
+node_modules/
+tests/
+*.bandachi
+bandachi-backup-*
+.DS_Store

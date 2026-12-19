@@ -1,0 +1,73 @@
+/* core/sync-supabase */
+(()=>{
+/* Shared store for the real system: Bandachi's own Supabase project (set up with the private
+   database file). The server checks every change against the person's role (Row Level Security),
+   and compares versions so two people's offline changes are joined, not overwritten.
+   Each device signs in once with a code sent to the person's email; their PIN then unlocks it. */
+const CFG = 'bandachi-server', AUTH = 'bandachi-auth';
+const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
+const SB = (B.supa = {});
+// the address and public key can be built in (window.B_SERVER) or entered by the admin on this device
+SB.config = () => { const c = window.B_SERVER || ls.get(CFG); return c && /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(c.url || '') && c.key ? c : null; };
+SB.setConfig = c => ls.set(CFG, c);
+SB.session = () => ls.get(AUTH);
+SB.signOut = () => ls.set(AUTH, null);
+
+const call = async (path, body, token, method = 'POST') => {
+  const c = SB.config(); if (!c) throw new Error('No server set up');
+  const r = await fetch(c.url + path, { method, headers: { apikey: c.key, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(), json = text ? (() => { try { return JSON.parse(text); } catch { return null; } })() : null;
+  if (!r.ok) throw Object.assign(new Error(json?.msg || json?.message || json?.error_description || `Server said ${r.status}`), { status: r.status });
+  return json;
+};
+const store = j => { const s = { access: j.access_token, refresh: j.refresh_token, until: Date.now() + (j.expires_in || 3600) * 1000 - 60e3, email: j.user?.email || SB.session()?.email || '' }; ls.set(AUTH, s); return s; };
+// step 1: email a one-time code. The person's sign-in is made the first time; the admin then links it to their name
+SB.sendCode = email => call('/auth/v1/otp', { email: String(email).trim().toLowerCase(), create_user: true });
+// step 2: the code from the email, or the sign-in link from it pasted in (some email designs send a link, not a code)
+SB.verify = async (email, input) => {
+  const v = String(input || '').trim(), em = String(email).trim().toLowerCase();
+  const hash = v.match(/[#&?]access_token=([^&]+)/), ref = v.match(/[#&]refresh_token=([^&]+)/);
+  if (hash && ref) { const s = { access: decodeURIComponent(hash[1]), refresh: decodeURIComponent(ref[1]), until: Date.now() + 50 * 60e3, email: em }; ls.set(AUTH, s); return s; }
+  const th = v.match(/[?&](?:token|token_hash)=([A-Za-z0-9_-]{10,})/), ty = v.match(/[?&]type=(magiclink|signup|email|invite)/);
+  if (th) return store(await call('/auth/v1/verify', { type: ty && ty[1] !== 'signup' ? (ty[1] === 'invite' ? 'invite' : 'magiclink') : 'signup', token_hash: th[1] }));
+  return store(await call('/auth/v1/verify', { type: 'email', email: em, token: v.replace(/\D/g, '') }));
+};
+// who this sign-in is in Bandachi, and the admin's setup and linking (all checked by the server)
+const LINK = 'bandachi-linked';
+SB.rpc = async (fn, body = {}) => { try { return await call('/rest/v1/rpc/' + fn, body, await token()); } catch (e) { if (e.name === 'TypeError') e.code = 'unavailable'; throw e; } };
+SB.whoami = async () => { const w = await SB.rpc('bandachi_whoami'); ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null); return w; };
+SB.linked = () => ls.get(LINK);
+SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: String(code).trim(), p_app_user: appUser });
+SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
+SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });
+SB.links = () => SB.rpc('bandachi_links');
+const _out = SB.signOut; SB.signOut = () => { _out(); ls.set(LINK, null); };
+const token = async () => {
+  let s = SB.session(); if (!s) throw Object.assign(new Error('This device is not signed in to the server'), { code: 'auth' });
+  if (Date.now() > s.until) {
+    try { s = store(await call('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.refresh })); }
+    catch (e) { if (e.status === 400 || e.status === 401) { SB.signOut(); throw Object.assign(new Error('Sign this device in to the server again'), { code: 'auth' }); } throw Object.assign(e, { code: 'unavailable' }); }
+  }
+  return s.access;
+};
+
+B.syncSupabase = async () => {
+  if (!SB.config() || !SB.session()) return null;
+  // share work only once the server knows who this is; with no internet, go by the last answer
+  try { const w = await SB.whoami(); if (!w?.linked) return null; } catch (e) { if (e.code === 'auth' || !SB.linked()) return null; }
+  const rpc = SB.rpc;
+  return {
+    id: 'supabase:' + SB.config().url, label: 'Bandachi server', poll: true,
+    async pull(cursor) {
+      const rows = (await rpc('bandachi_sync_pull', { since: cursor || '' })) || [];
+      const recs = rows.map(r => ({ k: r.k, ver: r.ver, data: r.deleted ? null : JSON.stringify(r.data), deleted: !!r.deleted, by: r.by || '', at: r.at || '' }));
+      return { recs, cursor: recs.reduce((m, r) => (r.ver > m ? r.ver : m), cursor || '') };
+    },
+    async push(list) {
+      const res = (await rpc('bandachi_sync_push', { changes: list.map(e => ({ k: e.k, base_ver: e.baseVer || '', data: e.rec == null ? null : JSON.parse(e.rec), deleted: e.rec == null, device: B.sync.device, edited_at: e.at })) })) || [];
+      return res.map(r => r.conflict ? { k: r.k, conflict: { k: r.k, ver: r.conflict.ver, data: r.conflict.deleted ? null : JSON.stringify(r.conflict.data), deleted: !!r.conflict.deleted, by: r.conflict.by || '', at: r.conflict.at || '' } } : r.ok ? { k: r.k, ok: true, ver: r.ver } : { k: r.k, error: r.error || 'Not saved', fatal: r.error === 'not allowed' });
+    }
+  };
+};
+
+})();
