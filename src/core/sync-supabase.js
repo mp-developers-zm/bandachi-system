@@ -45,6 +45,22 @@ const LINK = 'bandachi-linked';
 SB.rpc = async (fn, body = {}) => { try { return await call('/rest/v1/rpc/' + fn, body, await token()); } catch (e) { if (e.name === 'TypeError') e.code = 'unavailable'; throw e; } };
 SB.whoami = async () => { const w = await SB.rpc('bandachi_whoami'); ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null); return w; };
 SB.linked = () => ls.get(LINK);
+// a device stays linked: once it is linked, it keeps a private device key (only its hash is on the server).
+// If the device ever loses its sign-in, it signs in again on its own and the key puts it back with the
+// same person, so the admin does not link it again. The admin can still unlink it on the Staff page.
+const DKEY = 'bandachi-device-key', DSAVED = 'bandachi-device-saved';
+const deviceKey = () => { let k = ls.get(DKEY); if (!k) { k = Array.from(B.crypto.rand(32), x => x.toString(16).padStart(2, '0')).join(''); ls.set(DKEY, k); } return k; };
+const whoBase = SB.whoami;
+SB.whoami = async () => {
+  let w = await whoBase();
+  if (!w?.linked && ls.get(DSAVED) && ls.get(DKEY)) {
+    try { if ((await SB.rpc('bandachi_device_restore', { p_key: ls.get(DKEY) })) === 'ok') { w = await whoBase(); B.log?.('This device was linked again on its own'); } } catch {}
+  }
+  if (w?.linked && ls.get(DSAVED) !== w.app_user) {
+    try { if ((await SB.rpc('bandachi_device_save', { p_key: deviceKey() })) === 'ok') ls.set(DSAVED, w.app_user); } catch {}
+  }
+  return w;
+};
 SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: String(code).trim(), p_app_user: appUser });
 SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });

@@ -66,6 +66,7 @@ views/equipment
 views/clockin
 views/books-forms
 views/books
+views/files
 app/sync-ui
 app/sync-settings
 app/shell

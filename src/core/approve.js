@@ -99,6 +99,7 @@ A.approve = async key => {
   B.log(`Approved ${A.titleOf(key)}`);
   refresh(key); return true;
 };
+A.open = key => { const x = argsOf(key); if (!x) return U().toast('That document is no longer here'); return B.showDoc(A.titleOf(key), B.doc(x[0], x[1])); };
 A.unapprove = key => { const a = approvalOf(key); if (a && B.isAdmin()) { B.del('approvals', a.id); B.log(`Took back the approval of ${A.titleOf(key)}`); refresh(key); } };
 A.isOk = async key => {
   const html = base.get(key); if (!html) return false;
