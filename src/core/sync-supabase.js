@@ -67,6 +67,10 @@ SB.whoami = async () => {
   }
   return w;
 };
+// one PIN per person, checked by the server: any device signs in as anyone with the right PIN
+SB.loginPeople = () => SB.rpc('bandachi_login_people');
+SB.login = (user, key) => SB.rpc('bandachi_login', { p_user: user, p_key: key });
+SB.setLogin = key => SB.rpc('bandachi_set_login', { p_key: key });
 SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: String(code).trim(), p_app_user: appUser });
 SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });

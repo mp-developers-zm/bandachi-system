@@ -36,68 +36,93 @@ const onKey = e => host?.onkey?.(e);
 B.pinPad = (...a) => pad(...a); B.pinLockFor = u => lockFor(u);
 B.gate = () => {
   B.session = null; document.body.classList.remove('drawer');
-  // a device linked to the server belongs to one person: only they can sign in on it. Everyone else needs
-  // their own device linked by the admin, so nobody can pick another person's name and set a PIN for them.
-  const server = !!B.supa?.config?.(), owner = B.supa?.linked?.()?.app_user;
-  const users = B.D.users.filter(u => u.active && (!owner || u.id === owner)).sort((a, b) => (a.id === 'u_admin' ? -1 : b.id === 'u_admin' ? 1 : a.name.localeCompare(b.name)));
   document.getElementById('root').innerHTML = `<div class="field" aria-hidden="true"><i></i><i></i></div><div class="gate"><div class="panel glassy"><img class="logo" src="${B_IMG.full}" alt="Bandachi Enterprises Ltd"><p class="tagline">Top-quality supply solutions tailored to the unique demands of a wide range of industries.</p><div class="step"></div>
     <p class="credit-line">Developed by <img src="${B_IMG.isell}" alt="iSell"> Powered by <img src="${B_IMG.mp}" alt="M&amp;P Developers"></p></div></div>`;
   host = U.$('.gate .step');
+  /* With the server: everyone signs in on any device with their own name and PIN, checked by the server.
+     The device then gets that person's data (the admin gets everything). Without the server: this device's people. */
+  const SB = B.supa, server = !!SB?.config?.(), PK = 'bandachi-people';
+  const owner = () => SB?.linked?.()?.app_user || '';
+  const local = () => B.D.users.filter(u => u.active).sort((a, b) => (a.id === 'u_admin' ? -1 : b.id === 'u_admin' ? 1 : a.name.localeCompare(b.name))).map(u => ({ id: u.id, name: u.name, role: B.role(u)?.name || '' }));
+  let people = server ? (() => { try { return JSON.parse(localStorage.getItem(PK) || 'null'); } catch { return null; } })() : null;
+  const list = () => people || local();
+  let onList = false;
   const pick = () => {
-    host.onkey = null;
-    // not linked yet: no names, no sample data, only the ways in (staff ask the admin, the admin uses an admin code)
-    if (server && !owner) {
-      host.innerHTML = `<h1>Set up this device</h1><p class="muted">This device is not linked to Bandachi yet, so it shows no work. Staff tap Create an account or Sign in, and the admin lets them in from the admin's computer.</p>${B.signup?.entry() || ''}`;
-      B.signup?.bind(host, pick, who); return;
-    }
-    if (owner && !users.length) {
-      host.innerHTML = `<h1>Getting your details</h1><p class="muted">This device is linked. Your details are coming from the Bandachi server…</p><div class="su-spin" aria-hidden="true"></div><button class="btn ghost gt-re" style="margin-top:14px">Reload</button>`;
-      U.$('.gt-re', host).onclick = () => location.reload();
-      const t = setInterval(() => { if (!host.isConnected) return clearInterval(t); if (B.get('users', owner)) { clearInterval(t); pick(); } }, 1500);
-      return;
-    }
-    host.innerHTML = `<h1>${owner ? 'Welcome back' : 'Who is signing in?'}</h1><p class="muted">${owner ? 'Tap your name, then type your 5-digit PIN.' : 'Tap your name, then type your 5-digit PIN.'}</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>${owner ? `<p class="muted" style="margin-top:16px;font-size:13px">This device is linked to ${E(users[0]?.name || 'one person')}. Anyone else signs in on their own device.</p>` : B.signup?.entry() || ''}`;
-    U.$$('.person', host).forEach(b => (b.onclick = () => who(B.get('users', b.dataset.u))));
+    host.onkey = null; onList = true;
+    const ps = list();
+    if (server && !ps.length) host.innerHTML = `<h1>Sign in</h1><p class="muted">${navigator.onLine === false ? 'Connect to the internet to sign in.' : 'Getting the list of people…'}</p><div class="su-spin" aria-hidden="true"></div>${B.signup?.entry() || ''}`;
+    else host.innerHTML = `<h1>Who is signing in?</h1><p class="muted">Tap your name, then type your 5-digit PIN.</p><div class="people">${ps.map(p => `<button class="person" data-u="${E(p.id)}"><span class="av">${E(B.initials(p.name))}</span><b>${E(p.name)}</b><small>${E(p.role || '')}</small></button>`).join('')}</div>${server ? B.signup?.entry() || '' : ''}`;
+    U.$$('.person', host).forEach(b => (b.onclick = () => who(ps.find(p => p.id === b.dataset.u))));
     B.signup?.bind(host, pick, who);
   };
-  const who = u => {
-    if (!u || (owner && u.id !== owner)) return pick();
-    if (!u.pinHash) {
-      let first = '';
-      const p = pad(host, `Hi ${u.name.split(' ')[0]}, set your PIN`, 'Choose 5 digits only you know. You will use them every time you sign in.', async d => {
-        if (!first) { if (/^(\d)\1{4}$/.test(d) || '0123456789'.includes(d) || '9876543210'.includes(d)) return 'Too easy to guess. Pick another five digits.'; first = d; U.$('h1', host).textContent = 'Type it once more'; return ''; }
-        if (d !== first) { first = ''; U.$('h1', host).textContent = `Hi ${u.name.split(' ')[0]}, set your PIN`; return 'Those did not match. Start again.'; }
-        u.pinHash = await B.crypto.pinMake(u.id, d); B.log(`${u.name} set a PIN`); enter(u); return '';
-      }, pick);
-      return p;
-    }
-    if (!B.role(u)?.admin && B.pinReset.state(u) === 'approved') return B.pinReset.setNew(host, u, pick, enter);
-    const p = pad(host, `Welcome back, ${u.name.split(' ')[0]}`, 'Type your 5-digit PIN.', async d => {
-      const wait = lockFor(u); if (wait) return `Too many wrong tries. Wait ${Math.ceil(wait / 1000)} seconds.`;
-      const ck = await B.crypto.pinCheck(u.id, d, u.pinHash);
-      if (ck.ok) { if (ck.upgrade) u.pinHash = await B.crypto.pinMake(u.id, d); enter(u); return ''; }
-      u.fails = (u.fails || 0) + 1;
-      if (u.fails % 5 === 0) { u.lockUntil = Date.now() + 60e3 * 2 ** (u.fails / 5 - 1); B.log(`${u.name}'s sign-in locked after ${u.fails} wrong PINs`); }
-      B.save();
-      const w2 = lockFor(u); return w2 ? `Locked for ${Math.ceil(w2 / 1000)} seconds after 5 wrong tries.` : `That PIN is not right. ${5 - (u.fails % 5)} tries left before a short lock.`;
+  // the up-to-date list of people from the server
+  const refresh = async () => {
+    if (!server) return;
+    try { await SB.auto(); const r = await SB.loginPeople(); if (Array.isArray(r) && r.length) { const fresh = r.map(x => ({ id: x.id, name: x.name, role: x.role || '' })); const changed = JSON.stringify(fresh) !== JSON.stringify(people); people = fresh; try { localStorage.setItem(PK, JSON.stringify(people)); } catch {} if (changed && onList && host.isConnected && !U.$('.pad-keys, .su-form', host)) pick(); } } catch {}
+  };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // after the server accepted the PIN: this device now works as that person
+  const arrive = async (p, d, say) => {
+    say('Getting your data…');
+    try { await SB.whoami(); } catch {}
+    try { await B.syncUI.connect(); } catch {}
+    let u = null;
+    for (let i = 0; i < 40 && !(u = B.get('users', p.id)); i++) { if (i % 6 === 5) { try { await B.sync.flush(); } catch {} } await wait(700); }
+    if (!u) return 'Signed in, but your details did not arrive. Check the internet and try again.';
+    u.pinHash = await B.crypto.pinMake(u.id, d); // so this device also works offline for this person
+    enter(u); return '';
+  };
+  const who = p => {
+    onList = false;
+    if (!p) return pick();
+    const u = B.get('users', p.id), first = String(p.name || '').split(' ')[0];
+    const pd = pad(host, `Welcome, ${first}`, 'Type your 5-digit PIN.', async d => {
+      const wait0 = u ? lockFor(u) : 0; if (wait0 && !server) return `Too many wrong tries. Wait ${Math.ceil(wait0 / 1000)} seconds.`;
+      const localOk = async () => !!(u?.pinHash && (await B.crypto.pinCheck(u.id, d, u.pinHash)).ok);
+      if (server && navigator.onLine !== false) {
+        let r = null, key = '';
+        const was = owner();
+        // someone else's work still waiting on this device goes up first, so it is never sent as the wrong person
+        if (was && was !== p.id && B.sync.pending) { try { await B.sync.flush(); } catch {} if (B.sync.pending) return 'Work on this device is still uploading. Wait a moment, then try again.'; }
+        try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
+        if (r === 'ok') { if (was !== p.id) B.sync.resetForUser(); return arrive(p, d, t => pd.say(t)); }
+        if (r === 'wrong') return 'That PIN is not right.';
+        if (typeof r === 'string' && r.startsWith('locked:')) return `Too many wrong tries. Wait ${Math.ceil(+r.slice(7) / 60)} minute(s), then try again.`;
+        if (r === 'inactive') return 'This account is switched off. Ask the admin.';
+        if (r === 'no pin') {
+          // first time with the server: the PIN this person already uses on their own device becomes their PIN everywhere
+          if (was === p.id && u && (await localOk())) { try { await SB.setLogin(key); } catch {} B.log?.(`${u.name}'s PIN now works on every device`); enter(u); return ''; }
+          if (was === p.id && u && !u.pinHash) return setFirst(p, u, d);
+          return `${first} has no PIN on the server yet. ${first} signs in once on the phone or computer they already use, then the PIN works on every device.`;
+        }
+        if (r != null) return 'Could not sign in. Try again.';
+      }
+      // no internet: the person this device last worked as can still get in
+      if (owner() === p.id || !server) {
+        if (u && !u.pinHash && !server) return setFirst(p, u, d);
+        if (await localOk()) { enter(u); return ''; }
+        if (u) { u.fails = (u.fails || 0) + 1; if (u.fails % 5 === 0) u.lockUntil = Date.now() + 60e3 * 2 ** (u.fails / 5 - 1); B.save(); }
+        return 'That PIN is not right.';
+      }
+      return 'Connect to the internet to sign in.';
     }, pick);
-    if (lockFor(u)) p.say(`Too many wrong tries. Wait ${Math.ceil(lockFor(u) / 1000)} seconds.`);
-    if (!B.role(u)?.admin) B.pinReset.button(host, u, p);
-    if (B.role(u)?.admin) { // forgot the admin PIN: only the owner of this online system can clear it (the shared store lets only the owner read it)
-      host.insertAdjacentHTML('beforeend', '<button class="btn ghost sm forgot">Forgot your PIN?</button>');
-      U.$('.forgot', host).onclick = async e => {
-        const b = e.currentTarget; b.disabled = true; b.textContent = 'Checking you are the owner…';
-        let ok = false, why = 'Only the owner of this Bandachi system can reset the admin PIN, from their own Claude account.';
-        try { if (!window.claude?.use) why = 'This copy is not connected to the online system. Open the online Bandachi system as its owner to reset the PIN.'; else { const db = await Promise.race([window.claude.use('db'), new Promise((_, r) => setTimeout(() => r(new Error('slow')), 15000))]); await db.collection('sync').doc('settings~main').get(); ok = true; } }
-        catch (err) { if (navigator.onLine === false) why = 'Connect to the internet first, so the system can check you are its owner.'; }
-        if (!ok) { b.disabled = false; b.textContent = 'Forgot your PIN?'; p.say(why); return; }
-        u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); B.log('Admin PIN reset by the owner of the system');
-        who(u);
-      };
-    }
+    return pd;
+  };
+  // a person with no PIN at all yet (a new account on its own device): choose one, and it works everywhere
+  const setFirst = (p, u, typed = '') => {
+    const easy = x => /^(\d)\1{4}$/.test(x) || '0123456789'.includes(x) || '9876543210'.includes(x);
+    let first = typed && !easy(typed) ? typed : '';
+    setTimeout(() => { pad(host, first ? 'Type your new PIN once more' : `Hi ${p.name.split(' ')[0]}, choose your PIN`, 'This is your first sign-in. These five digits become your PIN on every device.', async d => {
+      if (!first) { if (easy(d)) return 'Too easy to guess. Pick another five digits.'; first = d; U.$('h1', host).textContent = 'Type it once more'; return ''; }
+      if (d !== first) { first = ''; U.$('h1', host).textContent = `Hi ${p.name.split(' ')[0]}, choose your PIN`; return 'Those did not match. Start again.'; }
+      u.pinHash = await B.crypto.pinMake(u.id, d);
+      if (server) { try { await SB.setLogin(await B.crypto.loginKey(u.id, d)); } catch {} }
+      B.log(`${u.name} set a PIN`); enter(u); return '';
+    }, pick); if (typed && !first) U.$('.msg', host).textContent = 'Too easy to guess. Pick another five digits.'; }, 0);
+    return '';
   };
   addEventListener('keydown', onKey);
-  pick();
+  pick(); refresh();
 };
 
 B.signOut = () => { const u = B.me(); if (u) B.log(`${u.name} signed out`); try { sessionStorage.removeItem(SK); } catch {} B.gate(); };
@@ -117,7 +142,7 @@ B.changePin = () => {
     if (step === 0) { if (!(await B.crypto.pinCheck(u.id, d, u.pinHash)).ok) return 'That is not your current PIN.'; step = 1; run(); return ''; }
     if (step === 1) { if (/^(\d)\1{4}$/.test(d) || '0123456789'.includes(d)) return 'Too easy to guess.'; next = d; step = 2; run(); return ''; }
     if (d !== next) { step = 1; run(); return 'Those did not match.'; }
-    u.pinHash = await B.crypto.pinMake(u.id, d); B.save(); B.log(`${u.name} changed their PIN`); sh.close(); U.success('PIN changed', 'Use the new PIN next time you sign in.'); return '';
+    u.pinHash = await B.crypto.pinMake(u.id, d); B.save(); if (B.supa?.config?.()) { try { if ((await B.supa.setLogin(await B.crypto.loginKey(u.id, d))) !== 'ok') return 'Could not change it on the server. Check the internet.'; } catch { return 'Could not change it on the server. Check the internet.'; } } B.log(`${u.name} changed their PIN`); sh.close(); U.success('PIN changed', 'Use the new PIN next time you sign in.'); return '';
   }, sh.close);
   const k = e => box.onkey?.(e); addEventListener('keydown', k); const old = sh.close; sh.close = () => { removeEventListener('keydown', k); old(); };
   run();

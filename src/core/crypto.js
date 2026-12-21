@@ -21,6 +21,8 @@ const same = (a, b) => { a = String(a); b = String(b); let r = a.length ^ b.leng
 
 const K = B.crypto = {
   rand: n => crypto.getRandomValues(new Uint8Array(n)),
+  // sign-in key for the server: PBKDF2-SHA-256 of the PIN, the same on every device for the same person
+  async loginKey(uid, pin) { const salt = te.encode(`bandachi-login-v1|${uid}`); return Array.from(await bits(await stretch(`bandachi-login|${uid}|${pin}`, salt, 200000)), x => x.toString(16).padStart(2, '0')).join(''); },
   async pinMake(uid, pin) { const salt = K.rand(16); return `${PIN.id}$${PIN.iter}$${toB64(salt)}$${toB64(await bits(await stretch(`bandachi|${uid}|${pin}`, salt, PIN.iter)))}`; },
   // { ok, upgrade }: upgrade is true when the stored PIN uses an older method and should be made again
   async pinCheck(uid, pin, stored) {

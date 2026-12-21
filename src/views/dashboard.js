@@ -46,7 +46,7 @@ B.views.dashboard = root => {
   const acts = [B.can('quotes') && `<a class="btn white" href="#quotes/new">${B.ic('plus')}New quotation</a>`, B.can('trips') && `<a class="btn light" href="#trips/new">${B.ic('truck')}New trip</a>`, `<button class="btn light dash-switch" title="Go back to the sign-in screen so someone else can sign in">${B.ic('lock')}Sign in as someone else</button>`].filter(Boolean).join('');
   const att = B.isAdmin() ? (() => {
     const us = B.D.users.filter(u => u.staff && u.active), st = us.map(u => A2.state(u.id)[1]);
-    return `<div class="card"><header><h2>Who is at work</h2><a class="more" href="#attendance">See all<i></i></a></header><a class="btn dark sm kbtn" href="#clockin">${B.ic('id')}Open the check-in screen</a>
+    return `<div class="card"><header><h2>Who is at work</h2><a class="more" href="#attendance">See all<i></i></a></header>
     <div class="mini-figs"><div><b>${st.filter(k => k === 'ok').length}</b>On time</div><div><b>${st.filter(k => k === 'warn').length}</b>Late</div><div><b>${st.filter(k => k === 'bad').length}</b>Absent</div><div><b>${st.filter(k => k === 'off').length}</b>Not in or left</div></div></div>`;
   })() : '';
 

@@ -17,8 +17,7 @@ S.entry = () => {
   if (!SB.config()) return '';
   const m = S.mine();
   return m ? `<div class="su-entry"><p class="muted" style="margin:0 0 8px">${m.kind === 'existing' ? 'Sign-in' : 'Account'} request for <b>${E(m.name)}</b> is with the admin.</p><button class="btn dark sm su-open">See my request</button></div>`
-    : `<div class="su-entry"><p class="muted" style="margin:0 0 8px">New at Bandachi and not on the list?</p><button class="btn dark su-new">${B.ic('plus')}Create an account</button>
-      <p class="muted" style="margin:14px 0 8px">Already have an account?</p><button class="btn ghost su-in">${B.ic('lock')}Sign in</button></div>`;
+    : `<div class="su-entry"><p class="muted" style="margin:0 0 8px">New at Bandachi and not on the list?</p><button class="btn dark su-new">${B.ic('plus')}Create an account</button></div>`;
 };
 
 let timer = null, gen = 0;

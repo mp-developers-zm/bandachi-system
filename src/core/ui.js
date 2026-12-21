@@ -224,3 +224,40 @@ U.dl = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<dt>${E(k
 U.filterRows = (root, v) => { const s = String(v || '').toLowerCase().trim(); U.$$('tbody tr, .tcard, .fcard, .irow', root).forEach(r => (r.hidden = !!s && !r.textContent.toLowerCase().includes(s))); };
 
 })();
+/* Dates: every date box becomes three plain lists, Day, Month and Year, instead of the browser's calendar
+   (which is hard to use on phones, above all for the year). The original box stays, hidden, and keeps the
+   date as YYYY-MM-DD, so everything that reads it works as before. */
+(() => {
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const days = (y, m) => new Date(y || 2000, m || 1, 0).getDate();
+  const opt = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
+  const enhance = inp => {
+    if (inp.dataset.dmy) return; inp.dataset.dmy = '1';
+    const now = new Date().getFullYear();
+    const lo = +(String(inp.min || '').slice(0, 4)) || now - 70, hi = +(String(inp.max || '').slice(0, 4)) || now + 10;
+    const [y0, m0, d0] = String(inp.value || '').split('-').map(Number);
+    const box = document.createElement('div'); box.className = 'dmy'; box.setAttribute('role', 'group');
+    const lab = inp.id && document.querySelector(`label[for="${CSS.escape(inp.id)}"]`); if (lab) box.setAttribute('aria-label', lab.textContent);
+    const yrs = []; for (let y = hi; y >= lo; y--) yrs.push(y);
+    if (y0 && !yrs.includes(y0)) yrs.push(y0), yrs.sort((a, b) => b - a);
+    box.innerHTML = `<select class="dmy-d" aria-label="Day">${opt('', 'Day', !d0)}${Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, d0 === i + 1)).join('')}</select>
+      <select class="dmy-m" aria-label="Month">${opt('', 'Month', !m0)}${MON.map((n, i) => opt(i + 1, n, m0 === i + 1)).join('')}</select>
+      <select class="dmy-y" aria-label="Year">${opt('', 'Year', !y0)}${yrs.map(y => opt(y, y, y0 === y)).join('')}</select>`;
+    const [sd, sm, sy] = box.querySelectorAll('select');
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    const put = () => {
+      const y = +sy.value, m = +sm.value; let d = +sd.value;
+      const max = days(y, m); [...sd.options].forEach(o => { if (o.value) o.disabled = +o.value > max; }); if (d > max) { d = max; sd.value = d; }
+      const v = y && m && d ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : '';
+      if (v !== desc.get.call(inp)) { desc.set.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+    };
+    [sd, sm, sy].forEach(s => s.addEventListener('change', put));
+    if (inp.disabled || inp.readOnly) [sd, sm, sy].forEach(s => (s.disabled = true));
+    inp.type = 'hidden'; inp.after(box);
+    // when the program changes the date itself, the lists follow
+    Object.defineProperty(inp, 'value', { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); const [y, m, d] = String(v || '').split('-').map(Number); if (y && ![...sy.options].some(o => +o.value === y)) sy.insertAdjacentHTML('beforeend', opt(y, y, false)); sy.value = y || ''; sm.value = m || ''; sd.value = d || ''; } });
+  };
+  const scan = root => { if (root.matches?.('input[type="date"]')) enhance(root); root.querySelectorAll?.('input[type="date"]').forEach(enhance); };
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)))).observe(document.documentElement, { childList: true, subtree: true });
+  document.readyState === 'loading' ? addEventListener('DOMContentLoaded', () => scan(document)) : scan(document);
+})();

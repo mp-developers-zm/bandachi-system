@@ -156,6 +156,12 @@ const prune = () => {
   return n;
 };
 S.prune = prune;
+S.resetForUser = () => {
+  meta.outbox = {}; meta.vers = {}; meta.cursor = ''; meta.conflicts = []; S.conflicts = meta.conflicts;
+  B.COLLS.forEach(c => { if (Array.isArray(B.D[c])) B.D[c] = []; });
+  shadow = new Map(); keysOf(B.D).forEach(([c, r], k) => shadow.set(k, JSON.stringify(clean(c, r))));
+  pulled = false; count(); persist(); B.save?.(); emit('data', 1);
+};
 // first time this device meets a shared system that already has data: its untouched sample data steps aside
 const dropSamples = recs => {
   const live = recs.filter(x => !x.deleted);
