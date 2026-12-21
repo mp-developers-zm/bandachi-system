@@ -1540,6 +1540,13 @@ const prune = () => {
   return n;
 };
 S.prune = prune;
+// each person on this device keeps their own place in the server's history, so switching people never skips
+// records one of them could see and the other could not
+S.switchTo = (from, to) => {
+  meta.cursors = meta.cursors || {};
+  if (from) meta.cursors[from] = meta.cursor;
+  meta.cursor = meta.cursors[to] || ''; pulled = false; persist();
+};
 S.resetForUser = () => {
   meta.outbox = {}; meta.vers = {}; meta.cursor = ''; meta.conflicts = []; S.conflicts = meta.conflicts;
   B.COLLS.forEach(c => { if (Array.isArray(B.D[c])) B.D[c] = []; });
@@ -1607,7 +1614,7 @@ S.flush = async () => {
     if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; prune(); }
     else if (S.backend.poll) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs); if (r.cursor) meta.cursor = r.cursor; }
     for (let round = 0; round < 40; round++) {
-      const nowMs = Date.now(), batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs)).slice(0, 25);
+      const nowMs = Date.now(), me = B.supa?.linked?.()?.app_user || '', batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs) && (!e.by || !me || e.by === me)).slice(0, 25);
       if (!batch.length) break;
       batch.forEach(e => { e.sending = e.seq; e.sendingRec = e.rec; });
       const res = await timeout(S.backend.push(batch.map(e => ({ k: e.k, c: e.c, rec: e.rec, base: e.base, baseVer: e.baseVer, at: e.at, by: e.by }))), 60000, 'Sending');
@@ -6827,10 +6834,10 @@ B.gate = () => {
       if (server && navigator.onLine !== false) {
         let r = null, key = '';
         const was = owner();
-        // someone else's work still waiting on this device goes up first, so it is never sent as the wrong person
-        if (was && was !== p.id && B.sync.pending) { try { await B.sync.flush(); } catch {} if (B.sync.pending) return 'Work on this device is still uploading. Wait a moment, then try again.'; }
+        // the last person's unsent work gets a quick chance to go up; anything left waits for their next sign-in
+        if (was && was !== p.id && B.sync.pending) { try { await Promise.race([B.sync.flush(), wait(4000)]); } catch {} }
         try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
-        if (r === 'ok') { if (was !== p.id) B.sync.resetForUser(); return arrive(p, d, t => pd.say(t)); }
+        if (r === 'ok') { if (was !== p.id) B.sync.switchTo(was, p.id); return arrive(p, d, t => pd.say(t)); }
         if (r === 'wrong') return 'That PIN is not right.';
         if (typeof r === 'string' && r.startsWith('locked:')) return `Too many wrong tries. Wait ${Math.ceil(+r.slice(7) / 60)} minute(s), then try again.`;
         if (r === 'inactive') return 'This account is switched off. Ask the admin.';

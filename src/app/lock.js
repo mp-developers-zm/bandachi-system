@@ -82,10 +82,10 @@ B.gate = () => {
       if (server && navigator.onLine !== false) {
         let r = null, key = '';
         const was = owner();
-        // someone else's work still waiting on this device goes up first, so it is never sent as the wrong person
-        if (was && was !== p.id && B.sync.pending) { try { await B.sync.flush(); } catch {} if (B.sync.pending) return 'Work on this device is still uploading. Wait a moment, then try again.'; }
+        // the last person's unsent work gets a quick chance to go up; anything left waits for their next sign-in
+        if (was && was !== p.id && B.sync.pending) { try { await Promise.race([B.sync.flush(), wait(4000)]); } catch {} }
         try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
-        if (r === 'ok') { if (was !== p.id) B.sync.resetForUser(); return arrive(p, d, t => pd.say(t)); }
+        if (r === 'ok') { if (was !== p.id) B.sync.switchTo(was, p.id); return arrive(p, d, t => pd.say(t)); }
         if (r === 'wrong') return 'That PIN is not right.';
         if (typeof r === 'string' && r.startsWith('locked:')) return `Too many wrong tries. Wait ${Math.ceil(+r.slice(7) / 60)} minute(s), then try again.`;
         if (r === 'inactive') return 'This account is switched off. Ask the admin.';
