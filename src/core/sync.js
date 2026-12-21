@@ -230,7 +230,7 @@ S.flush = async () => {
     if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; prune(); }
     else if (S.backend.poll) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs); if (r.cursor) meta.cursor = r.cursor; }
     for (let round = 0; round < 40; round++) {
-      const nowMs = Date.now(), me = B.supa?.linked?.()?.app_user || '', batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs) && (!e.by || !me || e.by === me)).slice(0, 25);
+      const nowMs = Date.now(), batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs)).slice(0, 25);
       if (!batch.length) break;
       batch.forEach(e => { e.sending = e.seq; e.sendingRec = e.rec; });
       const res = await timeout(S.backend.push(batch.map(e => ({ k: e.k, c: e.c, rec: e.rec, base: e.base, baseVer: e.baseVer, at: e.at, by: e.by }))), 60000, 'Sending');

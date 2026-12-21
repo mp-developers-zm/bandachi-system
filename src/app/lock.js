@@ -82,8 +82,8 @@ B.gate = () => {
       if (server && navigator.onLine !== false) {
         let r = null, key = '';
         const was = owner();
-        // the last person's unsent work gets a quick chance to go up; anything left waits for their next sign-in
-        if (was && was !== p.id && B.sync.pending) { try { await Promise.race([B.sync.flush(), wait(4000)]); } catch {} }
+        // everything typed on this device goes to the server: the last person's unsent work goes up first, under their own sign-in
+        if (was && was !== p.id && B.sync.pending) { pd.say('Uploading the last person\'s work…'); try { await Promise.race([B.sync.flush(), wait(12000)]); } catch {} pd.say(''); }
         try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
         if (r === 'ok') { if (was !== p.id) B.sync.switchTo(was, p.id); return arrive(p, d, t => pd.say(t)); }
         if (r === 'wrong') return 'That PIN is not right.';
