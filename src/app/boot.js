@@ -13,7 +13,11 @@ B.views = B.views || {};
   B.theme();
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', B.theme);
   if (B.resume()) B.renderShell(); else B.gate();
-  B.syncUI.connect();
+  // every device signs in to the server by itself and shares its work once the admin has linked it
+  const link = async () => { try { await B.supa.auto(); } catch {} return B.syncUI.connect(); };
+  link().then(() => B.signup?.load());
+  addEventListener('online', () => { if (!B.sync.backend) link(); });
+  setInterval(() => { if (!B.sync.backend && navigator.onLine !== false && !document.hidden) link(); }, 60000);
 })();
 
 })();

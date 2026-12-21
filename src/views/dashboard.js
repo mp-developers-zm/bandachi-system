@@ -43,7 +43,7 @@ B.views.dashboard = root => {
   if (B.can('trips')) figs.push({ l: 'Trucks on the road', v: String(onRoad), s: `of ${B.D.trucks.length} vehicles` });
   if (B.can('tenders')) figs.push({ l: 'Open tenders', v: String(B.D.tenders.filter(t => ['Found', 'Preparing', 'Submitted', 'Evaluation'].includes(t.status)).length) });
 
-  const acts = [B.can('quotes') && `<a class="btn white" href="#quotes/new">${B.ic('plus')}New quotation</a>`, B.can('trips') && `<a class="btn light" href="#trips/new">${B.ic('truck')}New trip</a>`].filter(Boolean).join('');
+  const acts = [B.can('quotes') && `<a class="btn white" href="#quotes/new">${B.ic('plus')}New quotation</a>`, B.can('trips') && `<a class="btn light" href="#trips/new">${B.ic('truck')}New trip</a>`, `<button class="btn light dash-switch" title="Go back to the sign-in screen so someone else can sign in">${B.ic('lock')}Sign in as someone else</button>`].filter(Boolean).join('');
   const att = B.isAdmin() ? (() => {
     const us = B.D.users.filter(u => u.staff && u.active), st = us.map(u => A2.state(u.id)[1]);
     return `<div class="card"><header><h2>Who is at work</h2><a class="more" href="#attendance">See all<i></i></a></header><a class="btn dark sm kbtn" href="#clockin">${B.ic('id')}Open the check-in screen</a>
@@ -71,4 +71,6 @@ B.views.dashboard = root => {
   U.$('.seen', root)?.addEventListener('click', () => { me.annSeen = new Date().toISOString(); B.save(); B.views.dashboard(root); });
 };
 
+// the dashboard's sign-in button: back to the sign-in screen, where anyone can sign in with their own PIN
+document.addEventListener('click', e => { if (e.target.closest('.dash-switch')) B.signOut(); });
 })();

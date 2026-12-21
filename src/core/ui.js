@@ -28,7 +28,7 @@ U.form = (fields, o = {}) => `<div class="form">${fields.map(f => {
   if (f.t === 'check') return `<div class="f ${f.wide ? 'wide' : ''}"><label class="check"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(f.l)}</label></div>`;
   const inp = f.t === 'sel' ? `<select id="${id}">${opts(f.o, v)}</select>`
     : f.t === 'area' ? `<textarea id="${id}" placeholder="${E(f.ph || '')}">${E(v)}</textarea>`
-    : `<input id="${id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal"' : ''} value="${E(v)}" placeholder="${E(f.ph || '')}" ${f.ac ? `autocomplete="${f.ac}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>`;
+    : `<input id="${id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal"' : ''} value="${E(v)}" placeholder="${E(f.ph || '')}" ${f.ac ? `autocomplete="${f.ac}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} ${f.list ? `list="${id}_dl"` : ''}>${f.list ? `<datalist id="${id}_dl">${(typeof f.list === 'function' ? f.list() : f.list).map(x => `<option value="${E(x)}">`).join('')}</datalist>` : ''}`;
   return `<div class="f ${f.wide ? 'wide' : ''}" data-k="${f.k}"><label for="${id}">${E(f.l)}${f.req ? ' *' : ''}</label>${inp}${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`;
 }).join('')}</div>`;
 U.read = (root, fields, o = {}) => {
@@ -111,7 +111,7 @@ U.dialog = ({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false, ht
   w.innerHTML = `<div class="dlg" role="alertdialog" aria-modal="true"><h3>${E(title)}</h3><p class="muted">${E(text)}</p>${html}<div class="acts">${cancel ? `<button class="btn no">${E(cancel)}</button>` : ''}<button class="btn ${danger ? 'pri' : 'dark'} yes">${E(ok)}</button></div></div>`;
   document.body.append(w);
   const done = v => { w.remove(); res(v); };
-  U.$('.yes', w).onclick = () => done(html ? Object.fromEntries([...w.querySelectorAll('input[id],textarea[id]')].map(e => [e.id, e.value])) : true); U.$('.no', w) && (U.$('.no', w).onclick = () => done(false));
+  U.$('.yes', w).onclick = () => done(html ? Object.fromEntries([...w.querySelectorAll('input[id],textarea[id],select[id]')].map(e => [e.id, e.value])) : true); U.$('.no', w) && (U.$('.no', w).onclick = () => done(false));
   w.onclick = e => { if (e.target === w) done(false); };
   U.$('.yes', w).focus();
 });

@@ -42,8 +42,9 @@ B.gate = () => {
   host = U.$('.gate .step');
   const pick = () => {
     host.onkey = null;
-    host.innerHTML = `<h1>Who is signing in?</h1><p class="muted">Tap your name, then type your 5-digit PIN.</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>`;
+    host.innerHTML = `<h1>Who is signing in?</h1><p class="muted">Tap your name, then type your 5-digit PIN.</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>${B.signup?.entry() || ''}`;
     U.$$('.person', host).forEach(b => (b.onclick = () => who(B.get('users', b.dataset.u))));
+    B.signup?.bind(host, pick, who);
   };
   const who = u => {
     if (!u.pinHash) {

@@ -3,7 +3,7 @@
 /* Shared store for the real system: Bandachi's own Supabase project (set up with the private
    database file). The server checks every change against the person's role (Row Level Security),
    and compares versions so two people's offline changes are joined, not overwritten.
-   Each device signs in once with a code sent to the person's email; their PIN then unlocks it. */
+   Each device signs in to the server on its own; the admin links it to a person, and their PIN unlocks it. */
 const CFG = 'bandachi-server', AUTH = 'bandachi-auth';
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const SB = (B.supa = {});
@@ -32,6 +32,14 @@ SB.verify = async (email, input) => {
   if (th) return store(await call('/auth/v1/verify', { type: ty && ty[1] !== 'signup' ? (ty[1] === 'invite' ? 'invite' : 'magiclink') : 'signup', token_hash: th[1] }));
   return store(await call('/auth/v1/verify', { type: 'email', email: em, token: v.replace(/\D/g, '') }));
 };
+// sign this device in to the server on its own (anonymous sign-in): no email or code. The server shares
+// nothing with it until the admin links it to a person, so this is safe to do on every device.
+let autoP = null;
+SB.auto = () => {
+  if (SB.session()) return Promise.resolve(SB.session());
+  if (!SB.config() || navigator.onLine === false) return Promise.resolve(null);
+  return (autoP ||= call('/auth/v1/signup', { data: { app: 'bandachi' } }).then(store).catch(() => null).finally(() => { autoP = null; }));
+};
 // who this sign-in is in Bandachi, and the admin's setup and linking (all checked by the server)
 const LINK = 'bandachi-linked';
 SB.rpc = async (fn, body = {}) => { try { return await call('/rest/v1/rpc/' + fn, body, await token()); } catch (e) { if (e.name === 'TypeError') e.code = 'unavailable'; throw e; } };
@@ -41,6 +49,11 @@ SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: Stri
 SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });
 SB.links = () => SB.rpc('bandachi_links');
+// new staff ask for an account from the sign-in page; the admin links or turns them down
+SB.signup = (name, phone, job) => SB.rpc('bandachi_signup', { p_name: name, p_phone: phone || '', p_job: job || '' });
+SB.signupStatus = () => SB.rpc('bandachi_signup_status');
+SB.signups = () => SB.rpc('bandachi_signups');
+SB.decide = (id, appUser, ok) => SB.rpc('bandachi_signup_decide', { p_id: id, p_app_user: appUser || null, p_ok: !!ok });
 const _out = SB.signOut; SB.signOut = () => { _out(); ls.set(LINK, null); };
 const token = async () => {
   let s = SB.session(); if (!s) throw Object.assign(new Error('This device is not signed in to the server'), { code: 'auth' });

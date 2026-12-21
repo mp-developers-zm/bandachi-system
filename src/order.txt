@@ -7,6 +7,7 @@ core/server-config
 core/sync-supabase
 core/calc
 core/auth
+core/org
 core/crypto
 core/attendance
 core/checks
@@ -47,6 +48,7 @@ views/people
 views/payroll
 views/money
 views/settings
+views/org
 views/work
 views/enquiries
 views/chat
@@ -68,4 +70,5 @@ app/sync-settings
 app/shell
 app/lock
 app/pin-reset
+app/signup
 app/boot

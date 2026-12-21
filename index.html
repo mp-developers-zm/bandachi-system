@@ -561,6 +561,11 @@ body{background:var(--ground)}
 .pad-keys button:active{transform:scale(.92)}
 .pad-keys button.fn{background:transparent;box-shadow:none;font-size:14px;color:var(--ink2)}
 .gate .su-entry{margin:14px 0 4px}
+.og-d{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 12px;background:var(--card)}
+.og-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.og-h b{font-size:16px}.og-h small{color:var(--ink2)}
+.og-pos{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.og-pos .chip{display:inline-flex;align-items:center;gap:6px;cursor:default}
+.og-pos .chip button{border:0;background:none;cursor:pointer;color:var(--ink3);font-size:16px;line-height:1;padding:0 2px}
+.og-add{display:flex;gap:8px;max-width:460px}.og-add input{flex:1;min-width:0}
 .gate .su-entry .btn{margin:0 auto}
 .su-spin{width:34px;height:34px;margin:18px auto 0;border-radius:50%;border:3px solid var(--ink3);border-top-color:var(--navy);animation:suspin 1s linear infinite}
 @keyframes suspin{to{transform:rotate(360deg)}}
@@ -1990,6 +1995,57 @@ B.hidden = '<span class="locked" title="Hidden. Ask the admin for access.">' + '
 B.mask = (key, html) => (B.sees(key) ? html : B.hidden);
 
 })();
+/* core/org */
+(()=>{
+/* The company's own departments, the positions (job titles) in each, and the role a new person in
+   that department starts with. The admin sets these in Settings › Departments; they are kept in the
+   settings, which everyone can read and only the admin can change. */
+const DEF = [
+  { id: 'd_admin', name: 'Admin', role: 'r_acc', positions: ['Director', 'Accountant', 'Administrator'] },
+  { id: 'd_log', name: 'Logistics', role: 'r_log', positions: ['Logistics officer', 'Driver'] },
+  { id: 'd_supply', name: 'Supply', role: 'r_store', positions: ['Stores officer'] },
+  { id: 'd_proj', name: 'Projects', role: 'r_proj', positions: ['Projects officer', 'Electrical engineer'] }
+];
+const low = s => String(s || '').trim().toLowerCase();
+const O = (B.org = {
+  // the saved list, or the starting list; plus any department staff already use that is not on it
+  depts() {
+    const saved = B.D?.settings?.org?.depts;
+    const d = Array.isArray(saved) ? saved.map(x => ({ ...x, positions: [...(x.positions || [])] })) : DEF.map(x => ({ ...x, positions: [...x.positions] }));
+    const have = new Set(d.map(x => low(x.name)));
+    const extra = [...new Set((B.D?.staff || []).filter(s => !s.left).map(s => s.dept).filter(n => n && !have.has(low(n))))];
+    return [...d, ...extra.map(n => ({ id: 'x_' + n, name: n, role: '', positions: [], extra: true }))];
+  },
+  names: () => O.depts().map(d => d.name),
+  find: name => O.depts().find(d => low(d.name) === low(name)),
+  // positions in one department (or all), with the job titles staff already have
+  positions(name) {
+    const d = name ? O.find(name) : null, list = d ? d.positions : O.depts().flatMap(x => x.positions);
+    const used = (B.D?.staff || []).filter(s => !s.left && (!name || low(s.dept) === low(name))).map(s => s.role).filter(Boolean);
+    const seen = new Set(); return [...list, ...used].filter(p => { const k = low(p); if (!k || seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.localeCompare(b));
+  },
+  // the role a new person in this department starts with
+  roleFor(name) {
+    const roles = B.D?.roles || [], r = O.find(name)?.role;
+    if (r && roles.some(x => x.id === r && !x.admin)) return r;
+    return (roles.find(x => x.id === 'r_log') || roles.find(x => !x.admin))?.id || '';
+  },
+  people: name => (B.D?.staff || []).filter(s => !s.left && low(s.dept) === low(name)).length,
+  save(depts) {
+    B.D.settings.org = { ...(B.D.settings.org || {}), depts: depts.filter(d => !d.extra).map(({ id, name, role, positions }) => ({ id, name: String(name).trim(), role: role || '', positions: positions || [] })) };
+    B.save();
+  },
+  // a job title typed for someone becomes one of the department's positions (admin only)
+  learn(dept, position) {
+    if (!B.isAdmin?.() || !dept || !String(position || '').trim()) return;
+    const all = O.depts(), d = all.find(x => low(x.name) === low(dept)); if (!d) return;
+    if (d.positions.some(p => low(p) === low(position))) return;
+    d.positions.push(String(position).trim()); if (d.extra) delete d.extra;
+    O.save(all);
+  }
+});
+})();
+
 /* core/crypto */
 (()=>{
 /* All of the system's own cryptography goes through here, so a method can be swapped in one place.
@@ -2325,7 +2381,7 @@ U.form = (fields, o = {}) => `<div class="form">${fields.map(f => {
   if (f.t === 'check') return `<div class="f ${f.wide ? 'wide' : ''}"><label class="check"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(f.l)}</label></div>`;
   const inp = f.t === 'sel' ? `<select id="${id}">${opts(f.o, v)}</select>`
     : f.t === 'area' ? `<textarea id="${id}" placeholder="${E(f.ph || '')}">${E(v)}</textarea>`
-    : `<input id="${id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal"' : ''} value="${E(v)}" placeholder="${E(f.ph || '')}" ${f.ac ? `autocomplete="${f.ac}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>`;
+    : `<input id="${id}" type="${f.t === 'date' ? 'date' : 'text'}" ${f.t === 'num' ? 'inputmode="decimal"' : ''} value="${E(v)}" placeholder="${E(f.ph || '')}" ${f.ac ? `autocomplete="${f.ac}"` : ''} ${f.inputmode ? `inputmode="${f.inputmode}"` : ''} ${f.list ? `list="${id}_dl"` : ''}>${f.list ? `<datalist id="${id}_dl">${(typeof f.list === 'function' ? f.list() : f.list).map(x => `<option value="${E(x)}">`).join('')}</datalist>` : ''}`;
   return `<div class="f ${f.wide ? 'wide' : ''}" data-k="${f.k}"><label for="${id}">${E(f.l)}${f.req ? ' *' : ''}</label>${inp}${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`;
 }).join('')}</div>`;
 U.read = (root, fields, o = {}) => {
@@ -2408,7 +2464,7 @@ U.dialog = ({ title, text = '', ok = 'OK', cancel = 'Cancel', danger = false, ht
   w.innerHTML = `<div class="dlg" role="alertdialog" aria-modal="true"><h3>${E(title)}</h3><p class="muted">${E(text)}</p>${html}<div class="acts">${cancel ? `<button class="btn no">${E(cancel)}</button>` : ''}<button class="btn ${danger ? 'pri' : 'dark'} yes">${E(ok)}</button></div></div>`;
   document.body.append(w);
   const done = v => { w.remove(); res(v); };
-  U.$('.yes', w).onclick = () => done(html ? Object.fromEntries([...w.querySelectorAll('input[id],textarea[id]')].map(e => [e.id, e.value])) : true); U.$('.no', w) && (U.$('.no', w).onclick = () => done(false));
+  U.$('.yes', w).onclick = () => done(html ? Object.fromEntries([...w.querySelectorAll('input[id],textarea[id],select[id]')].map(e => [e.id, e.value])) : true); U.$('.no', w) && (U.$('.no', w).onclick = () => done(false));
   w.onclick = e => { if (e.target === w) done(false); };
   U.$('.yes', w).focus();
 });
@@ -3547,7 +3603,7 @@ B.views.dashboard = root => {
   if (B.can('trips')) figs.push({ l: 'Trucks on the road', v: String(onRoad), s: `of ${B.D.trucks.length} vehicles` });
   if (B.can('tenders')) figs.push({ l: 'Open tenders', v: String(B.D.tenders.filter(t => ['Found', 'Preparing', 'Submitted', 'Evaluation'].includes(t.status)).length) });
 
-  const acts = [B.can('quotes') && `<a class="btn white" href="#quotes/new">${B.ic('plus')}New quotation</a>`, B.can('trips') && `<a class="btn light" href="#trips/new">${B.ic('truck')}New trip</a>`].filter(Boolean).join('');
+  const acts = [B.can('quotes') && `<a class="btn white" href="#quotes/new">${B.ic('plus')}New quotation</a>`, B.can('trips') && `<a class="btn light" href="#trips/new">${B.ic('truck')}New trip</a>`, `<button class="btn light dash-switch" title="Go back to the sign-in screen so someone else can sign in">${B.ic('lock')}Sign in as someone else</button>`].filter(Boolean).join('');
   const att = B.isAdmin() ? (() => {
     const us = B.D.users.filter(u => u.staff && u.active), st = us.map(u => A2.state(u.id)[1]);
     return `<div class="card"><header><h2>Who is at work</h2><a class="more" href="#attendance">See all<i></i></a></header><a class="btn dark sm kbtn" href="#clockin">${B.ic('id')}Open the check-in screen</a>
@@ -3575,6 +3631,8 @@ B.views.dashboard = root => {
   U.$('.seen', root)?.addEventListener('click', () => { me.annSeen = new Date().toISOString(); B.save(); B.views.dashboard(root); });
 };
 
+// the dashboard's sign-in button: back to the sign-in screen, where anyone can sign in with their own PIN
+document.addEventListener('click', e => { if (e.target.closest('.dash-switch')) B.signOut(); });
 })();
 /* views/checks */
 (()=>{
@@ -3618,17 +3676,19 @@ const FIELDS = [
 const owed = c => B.round(B.D.invoices.filter(i => i.client === c.id && !i.void).reduce((s, i) => s + Math.max(0, C.balance(i)), 0));
 const sales = c => B.round(B.D.invoices.filter(i => i.client === c.id && !i.void).reduce((s, i) => s + C.totals(i).total, 0));
 
-B.clientSheet = (rec, after) => U.edit({ title: rec?.id ? rec.name : 'New client', fields: FIELDS, rec: rec || {}, coll: 'clients', onSave: after });
+// every worker can add a client and change the ones they added; people with Clients in their role manage them all
+B.clientMine = c => B.isAdmin() || B.can('clients') || (!!c?.addedBy && c.addedBy === B.session);
+B.clientSheet = (rec, after) => U.edit({ title: rec?.id ? rec.name : 'New client', fields: FIELDS, rec: rec || { addedBy: B.session }, coll: 'clients', del: B.isAdmin() || B.can('clients'), onSave: after });
 
 const open = (root, id) => {
   const c = B.get('clients', id); if (!c) return;
   const inv = B.D.invoices.filter(i => i.client === id), qs = B.D.quotes.filter(x => x.client === id), trips = B.D.trips.filter(t => t.client === id);
-  const sh = U.sheet({ title: c.name, wide: true, body: `${U.dl([['Contact', E(c.contact || '—')], ['Phone', E(c.phone || '—')], ['Email', E(c.email || '—')], ['Town', E(c.town || '—')], ['Pays within', `${E(c.terms || 30)} days`], ['Owes', `<b>${B.money(owed(c))}</b>`], ['Bought in total', B.money(sales(c))]])}
-    <h3 style="margin:22px 0 8px">Invoices</h3>${U.table([{ l: 'No.', v: i => E(i.no) }, { l: 'Date', v: i => B.d(i.date) }, { l: 'Total', r: 1, v: i => B.money(C.totals(i).total) }, { l: 'Status', v: i => U.pill(...C.invStatus(i)) }], inv.slice(0, 12), 'No invoices yet.')}
+  const sh = U.sheet({ title: c.name, wide: true, body: `${U.dl([['Contact', E(c.contact || '—')], ['Phone', E(c.phone || '—')], ['Email', E(c.email || '—')], ['Town', E(c.town || '—')], ['Pays within', `${E(c.terms || 30)} days`], ...(B.can('invoices') ? [['Owes', `<b>${B.money(owed(c))}</b>`]] : []), ['Bought in total', B.money(sales(c))]])}
+    ${B.can('invoices') ? `<h3 style="margin:22px 0 8px">Invoices</h3>${U.table([{ l: 'No.', v: i => E(i.no) }, { l: 'Date', v: i => B.d(i.date) }, { l: 'Total', r: 1, v: i => B.money(C.totals(i).total) }, { l: 'Status', v: i => U.pill(...C.invStatus(i)) }], inv.slice(0, 12), 'No invoices yet.')}` : ''}
     <p class="muted" style="margin-top:14px">${qs.length} quotations · ${trips.length} trips</p>`,
-    foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span>${B.can('quotes') ? `<a class="btn" href="#quotes/new?client=${E(id)}">${B.ic('quote')}Quotation</a>` : ''}${owed(c) > 0 ? `<button class="btn dark wa">${B.ic('whats')}Payment reminder</button>` : ''}` });
+    foot: `${B.clientMine(c) ? `<button class="btn ghost ed">${B.ic('edit')}Edit</button>` : ''}<span class="sp"></span>${B.can('quotes') ? `<a class="btn" href="#quotes/new?client=${E(id)}">${B.ic('quote')}Quotation</a>` : ''}${owed(c) > 0 ? `<button class="btn dark wa">${B.ic('whats')}Payment reminder</button>` : ''}` });
   U.rowClicks(sh.el, iid => { sh.close(); location.hash = '#invoices/' + iid; });
-  U.$('.ed', sh.el).onclick = () => { sh.close(); B.clientSheet(c, () => B.views.clients(root)); };
+  const ed = U.$('.ed', sh.el); if (ed) ed.onclick = () => { sh.close(); B.clientSheet(c, () => B.views.clients(root)); };
   const wa = U.$('.wa', sh.el);
   if (wa) wa.onclick = () => {
     const due = inv.filter(i => C.balance(i) > 0.005);
@@ -3639,13 +3699,13 @@ const open = (root, id) => {
 B.views.clients = (root, id) => {
   const list = [...B.D.clients].sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || a.name.localeCompare(b.name));
   const total = B.round(B.D.clients.reduce((s, c) => s + owed(c), 0));
-  root.innerHTML = U.band({ title: 'Clients', sub: 'Everyone Bandachi supplies, delivers for or builds for.', acts: `<button class="btn white add">${B.ic('plus')}New client</button>`, figs: [{ l: 'Clients', v: String(B.D.clients.length) }, { l: 'They owe in total', v: B.kshort(total), hot: true }] }) + `
+  root.innerHTML = U.band({ title: 'Clients', sub: 'Everyone Bandachi supplies, delivers for or builds for.', acts: `<button class="btn white add">${B.ic('plus')}New client</button>`, figs: [{ l: 'Clients', v: String(B.D.clients.length) }, ...(B.can('invoices') ? [{ l: 'They owe in total', v: B.kshort(total), hot: true }] : [])] }) + `
   <div class="content"><div class="card"><div class="tools">${U.searchBox('cq', q, 'Search clients')}</div>
   ${U.table([
-    { l: '', v: c => `<button class="star ${c.fav ? 'on' : ''}" data-star="${E(c.id)}" aria-label="Favourite" aria-pressed="${!!c.fav}">${B.ic('star')}</button>` },
+    ...(B.isAdmin() || B.can('clients') ? [{ l: '', v: c => `<button class="star ${c.fav ? 'on' : ''}" data-star="${E(c.id)}" aria-label="Favourite" aria-pressed="${!!c.fav}">${B.ic('star')}</button>` }] : []),
     { l: 'Client', v: c => `<b>${E(c.name)}</b><span class="sub">${E(c.contact || '')}${c.town ? ' · ' + E(c.town) : ''}</span>` },
     { l: 'Sector', v: c => E(c.sector || '') },
-    { l: 'Owes', r: 1, v: c => { const o = owed(c); return o > 0 ? `<b>${B.money(o)}</b>` : '<span class="muted">Nothing</span>'; } }
+    ...(B.can('invoices') ? [{ l: 'Owes', r: 1, v: c => { const o = owed(c); return o > 0 ? `<b>${B.money(o)}</b>` : '<span class="muted">Nothing</span>'; } }] : [])
   ], list, 'No clients match.')}</div></div>`;
   U.bindSearch(root, 'cq', v => { q = v; U.filterRows(root, v); }); U.filterRows(root, q);
   U.rowClicks(root, cid => open(root, cid));
@@ -4671,10 +4731,10 @@ B.views.compliance = root => {
 (()=>{
 /* Staff list and the attendance board. Pay and bank details show only to the admin and people the admin approves. */
 const U = B.ui, E = B.esc;
-const DEPTS = ['Admin', 'Logistics', 'Supply', 'Projects'];
+let deptF = '';
 const fields = () => [
   { t: 'h', l: 'Person' }, { k: 'photo', l: 'Photo, so people can be recognised', t: 'photo', wide: true, max: 600 },
-  { k: 'name', l: 'Full name', req: true }, { k: 'role', l: 'Job title', req: true }, { k: 'dept', l: 'Department', t: 'sel', o: DEPTS }, { k: 'phone', l: 'Phone' },
+  { k: 'name', l: 'Full name', req: true }, { k: 'role', l: 'Position (job title)', req: true, list: () => B.org.positions(), hint: 'Pick from the list or type a new one' }, { k: 'dept', l: 'Department', t: 'sel', o: () => B.org.names() }, { k: 'phone', l: 'Phone' },
   { k: 'email', l: 'Email', inputmode: 'email' }, { k: 'start', l: 'Start date', t: 'date' }, { k: 'kin', l: 'Next of kin and phone' },
   { t: 'h', l: 'Driving' }, { k: 'lic', l: 'Driving licence class' }, { k: 'licExp', l: 'Licence expires', t: 'date' },
   ...(B.sees('payroll') ? [{ t: 'h', l: 'Pay and bank', sub: 'Only the admin and people approved for payroll see this' }, { k: 'basic', l: 'Basic pay (K)', t: 'num' }, { k: 'housing', l: 'Housing allowance (K)', t: 'num' }, { k: 'transport', l: 'Transport allowance (K)', t: 'num' }, { k: 'other', l: 'Other allowances (K)', t: 'num' },
@@ -4686,17 +4746,21 @@ const card = s => { const u = B.D.users.find(x => x.staff === s.id), st = u ? B.
   <span class="att"><i class="dot ${st[1]}"></i>${E(st[0])}</span>${B.sees('payroll') ? `<span class="papers">${s.accNo ? U.pill('Bank added', 'ok') : U.pill('No bank details', 'warn')}<b>${B.money(B.calc.pay(s).net, 0)} take-home</b></span>` : ''}</button>`; };
 
 B.views.people = (root, arg) => {
-  const again = () => B.views.people(root), st = B.D.staff.filter(s => !s.left);
-  root.innerHTML = U.band({ title: 'Staff', sub: 'Everyone at Bandachi, who is at work today, and whose papers need renewing.', acts: B.isAdmin() ? `<button class="btn white add">${B.ic('plus')}Add a person</button>` : '',
-    figs: [{ l: 'Staff', v: String(st.length) }, { l: 'At work now', v: String(st.filter(s => { const u = B.D.users.find(x => x.staff === s.id); return u && ['ok', 'warn'].includes(B.att.state(u.id)[1]) && !B.att.rec(u.id)?.out; }).length) }, { l: 'Monthly pay', v: B.mask('payroll', B.kshort(st.reduce((t, s) => t + B.calc.pay(s).cost, 0))) }] }) + `
-  <div class="content"><div class="card"><div class="tools">${U.searchBox('pq', '', 'Find a person')}</div><div class="fgrid">${st.map(card).join('')}</div></div>
+  const again = () => B.views.people(root), staffAll = B.D.staff.filter(s => !s.left), depts = B.org.names();
+  if (deptF && !depts.includes(deptF)) deptF = '';
+  const st = deptF ? staffAll.filter(s => s.dept === deptF) : staffAll;
+  root.innerHTML = U.band({ title: 'Staff', sub: 'Everyone at Bandachi, who is at work today, and whose papers need renewing.', acts: B.isAdmin() ? `<a class="btn white" href="#settings/org">${B.ic('people')}Departments and positions</a><a class="btn white" href="#settings/access">${B.ic('lock')}Roles</a><button class="btn white add">${B.ic('plus')}Add a person</button>` : '',
+    figs: [{ l: deptF ? `Staff in ${deptF}` : 'Staff', v: String(st.length) }, { l: 'At work now', v: String(st.filter(s => { const u = B.D.users.find(x => x.staff === s.id); return u && ['ok', 'warn'].includes(B.att.state(u.id)[1]) && !B.att.rec(u.id)?.out; }).length) }, { l: 'Monthly pay', v: B.mask('payroll', B.kshort(st.reduce((t, s) => t + B.calc.pay(s).cost, 0))) }] }) + `
+  <div class="content"><div class="card"><div class="tools">${U.searchBox('pq', '', 'Find a person')}</div><div class="chips" style="margin:0 0 14px">${[['', 'All'], ...depts.map(d => [d, d])].map(([k, l]) => `<button class="chip dpf ${k === deptF ? 'on' : ''}" data-d="${E(k)}">${E(l)} <small>${k ? staffAll.filter(s => s.dept === k).length : staffAll.length}</small></button>`).join('')}</div><div class="fgrid">${st.map(card).join('')}</div></div>
   ${B.D.staff.some(s => s.left) ? `<p class="muted">Former staff: ${B.D.staff.filter(s => s.left).map(s => E(s.name)).join(', ')}</p>` : ''}</div>`;
   U.bindSearch(root, 'pq', v => U.filterRows(root, v));
+  U.$$('.dpf', root).forEach(b => (b.onclick = () => { deptF = b.dataset.d; again(); }));
   const edit = s => U.edit({ title: s.id ? s.name : 'New person', fields: fields(), rec: s, coll: 'staff', wide: true, del: false, onSave: (o, isNew) => {
-    if (o && isNew) { B.put('users', { name: o.name, staff: o.id, role: 'r_log', sens: [], pinHash: '', active: true }); U.toast(`${o.name} can now sign in and set a PIN. Set their role in Settings.`); }
+    if (o) B.org.learn(o.dept, o.role);
+    if (o && isNew) { const role = B.org.roleFor(o.dept); B.put('users', { name: o.name, staff: o.id, role, sens: [], pinHash: '', active: true }); U.toast(`${o.name} can now sign in and set a PIN. They start with the ${B.D.roles.find(r => r.id === role)?.name || ''} role.`); }
     again(); } });
   U.$$('.fcard', root).forEach(c => (c.onclick = () => { const s = B.get('staff', c.dataset.id); B.isAdmin() || B.sees('payroll') ? edit(s) : U.sheet({ title: s.name, body: U.dl([['Job', E(s.role)], ['Department', E(s.dept)], ['Phone', E(s.phone || '—')], ['Licence', s.lic ? `${E(s.lic)}, to ${B.d(s.licExp)}` : '—']]) }); }));
-  U.$('.add', root)?.addEventListener('click', () => edit({ dept: 'Logistics', start: B.today(), transport: 600 }));
+  U.$('.add', root)?.addEventListener('click', () => edit({ dept: deptF || B.org.names()[0] || '', start: B.today(), transport: 600 }));
   if (arg) { const s = B.get('staff', arg); if (s) edit(s); }
 };
 
@@ -4862,35 +4926,47 @@ const MONEY = [{ k: 'vatRate', l: 'VAT (%)', t: 'num' }, { k: 'vatDefault', l: '
   { k: 'fuelPrice', l: 'Diesel price (K per litre)', t: 'num' }, { k: 'fuelUse', l: 'Truck fuel use (litres per 100 km)', t: 'num' }, { k: 'allowance', l: 'Driver allowance per day (K)', t: 'num' }, { k: 'usdRate', l: 'Dollar rate (K for US$1)', t: 'num', hint: 'Used for trips and hires priced in US dollars. Update it when the rate moves.' }, { k: 'runHours', l: 'Usual hours, Zambia to Congo run', t: 'num' }, { k: 'margin', l: 'Freight margin (%)', t: 'num' }];
 const HOURS = [{ k: 'inFrom', l: 'Check-in opens at' }, { k: 'inBy', l: 'Late after', hint: 'People who check in after this time show as late.' }, { k: 'outAt', l: 'Work ends at' }];
 
-const access = () => `<p class="muted" style="margin-top:0">Pick each person's role, which decides the parts of the system they can open. Sensitive information stays hidden from everyone except you unless you tick it for that person.</p>
+const access = () => `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><p class="muted" style="margin:0;flex:1;min-width:240px">Pick each person's role, which decides the parts of the system they can open. Sensitive information stays hidden from everyone except you unless you tick it for that person.</p><button class="btn sm dark nr">${B.ic('plus')}New role</button><a class="btn sm ghost" href="#settings/org">Departments</a></div>
   <div class="tw"><table><thead><tr><th>Person</th><th>Role</th>${B.SENS.map(s => `<th title="${E(s[1])}">${E(s[1].split(',')[0])}</th>`).join('')}<th></th></tr></thead><tbody>${B.D.users.filter(u => u.id !== 'u_admin').length ? '' : `<tr><td colspan="${B.SENS.length + 3}" class="muted">No staff accounts yet. Add people in People › Staff and they appear here.</td></tr>`}${B.D.users.filter(u => u.id !== 'u_admin').map(u => `<tr data-u="${u.id}" class="${u.active ? '' : 'off'}"><td><b>${E(u.name)}</b><span class="sub">${u.pinHash ? 'PIN set' : 'Sets a PIN on first sign-in'}${u.active ? '' : ' · switched off'}</span></td>
-  <td><select class="rl" aria-label="Role for ${E(u.name)}">${B.D.roles.filter(r => !r.admin).map(r => `<option value="${r.id}" ${r.id === u.role ? 'selected' : ''}>${E(r.name)}</option>`).join('')}</select></td>
+  <td><select class="rl" aria-label="Role for ${E(u.name)}">${B.D.roles.filter(r => !r.admin).map(r => `<option value="${r.id}" ${r.id === u.role ? 'selected' : ''}>${E(r.name)}</option>`).join('')}<option value="__new">＋ New role…</option></select></td>
   ${B.SENS.map(([k, l]) => `<td><label class="check"><input type="checkbox" class="sn" data-k="${k}" ${(u.sens || []).includes(k) ? 'checked' : ''} aria-label="${E(l)} for ${E(u.name)}"><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span></label></td>`).join('')}
   <td><button class="btn sm ghost um" aria-label="More for ${E(u.name)}">${B.ic('dots')}</button></td></tr>`).join('')}</tbody></table></div>
-  <h3 style="margin-top:26px">Roles</h3><p class="muted" style="margin-top:0">A role decides which parts of the system a person can open. Tap a role to change it.</p><div class="rolegrid">${B.D.roles.map(r => { const ppl = B.D.users.filter(u => u.role === r.id && u.active).length, mods = r.admin ? ['Everything, including salaries and profit'] : r.mods.map(m => B.MODS.find(x => x[0] === m)?.[1]).filter(Boolean); return `<button class="rolec" data-r="${r.id}"><span class="rh"><span class="ric">${B.ic('lock')}</span><b>${E(r.name)}</b><small>${ppl} ${ppl === 1 ? 'person' : 'people'}</small></span><span class="rmods">${mods.map(m => `<i>${E(m)}</i>`).join('')}</span><em>${r.admin ? 'Fixed' : 'Change'}</em></button>`; }).join('')}</div>
+  <h3 style="margin-top:26px">Roles</h3><p class="muted" style="margin-top:0">A role decides which parts of the system a person can open. Make one for each kind of job in your company. Tap a role to change or remove it.</p><div class="rolegrid">${B.D.roles.map(r => { const ppl = B.D.users.filter(u => u.role === r.id && u.active).length, mods = r.admin ? ['Everything, including salaries and profit'] : r.mods.map(m => B.MODS.find(x => x[0] === m)?.[1]).filter(Boolean); return `<button class="rolec" data-r="${r.id}"><span class="rh"><span class="ric">${B.ic('lock')}</span><b>${E(r.name)}</b><small>${ppl} ${ppl === 1 ? 'person' : 'people'}</small></span><span class="rmods">${mods.map(m => `<i>${E(m)}</i>`).join('')}</span><em>${r.admin ? 'Fixed' : 'Change'}</em></button>`; }).join('')}</div>
   <button class="btn ghost nr" style="margin-top:10px">${B.ic('plus')}New role</button>`;
 
-const roleSheet = (r, again) => {
+const roleSheet = (r, again, made) => {
   const sh = U.sheet({ title: r.id ? r.name : 'New role', body: `<div class="form"><div class="f wide"><label>Role name</label><input class="rn" value="${E(r.name || '')}"></div></div><h3>Can open</h3>${B.MODS.map(([k, l]) => `<label class="check" style="display:flex;padding:6px 0"><input type="checkbox" value="${k}" ${(r.mods || []).includes(k) ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(l)}</label>`).join('')}<p class="muted">Payroll amounts, bank details, profit and finance reports also need the person's sensitive ticks.</p>`,
-    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">Save role</button>` });
+    foot: `${r.id ? `<button class="btn ghost danger rdel">${B.ic('trash')}Remove role</button>` : ''}<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">Save role</button>` });
   U.$('.cancel', sh.el).onclick = sh.close;
-  U.$('.sv', sh.el).onclick = () => { const n = U.$('.rn', sh.el).value.trim(); if (!n) return U.shake(U.$('.rn', sh.el)); B.put('roles', { ...r, name: n, mods: U.$$('input[type=checkbox]:checked', sh.el).map(i => i.value) }); B.log(`Role ${n} saved`); sh.close(); again(); U.toast('Role saved'); };
+  U.$('.rdel', sh.el)?.addEventListener('click', async () => {
+    const ppl = B.D.users.filter(u => u.role === r.id), n = ppl.length, others = B.D.roles.filter(x => x.id !== r.id && !x.admin);
+    if (n && !others.length) return U.toast('Make another role first, so these people have one to move to');
+    const a = await U.dialog({ title: `Remove the ${r.name} role?`, text: n ? `${n} ${n === 1 ? 'person has' : 'people have'} this role. Choose the role they move to.` : 'Nobody has this role. Departments that start new people with it will use another role.', ok: 'Remove role', danger: true,
+      html: n ? `<div class="form" style="margin-top:10px"><div class="f wide"><select id="rl_to">${others.map(x => `<option value="${E(x.id)}">${E(x.name)}</option>`).join('')}</select></div></div>` : '' });
+    if (!a) return;
+    if (n) ppl.forEach(u => { u.role = a.rl_to; B.put('users', u); });
+    B.del('roles', r.id); B.log(`Role ${r.name} removed${n ? `, ${n} moved to ${B.D.roles.find(x => x.id === a.rl_to)?.name}` : ''}`); sh.close(); again(); U.toast('Role removed');
+  });
+  U.$('.sv', sh.el).onclick = () => { const n = U.$('.rn', sh.el).value.trim(); if (!n) return U.shake(U.$('.rn', sh.el)); if (B.D.roles.some(x => x.id !== r.id && x.name.trim().toLowerCase() === n.toLowerCase())) { U.toast('A role with that name is already there'); return U.shake(U.$('.rn', sh.el)); }
+    const saved = B.put('roles', { ...r, name: n, mods: U.$$('input[type=checkbox]:checked', sh.el).map(i => i.value) }); B.log(`Role ${n} saved`); sh.close(); if (made) made(saved); else again(); U.toast('Role saved'); };
 };
 
 B.views.settings = (root, arg) => {
-  if (arg && ['access', 'company', 'money', 'hours', 'sync', 'backup'].includes(arg)) { tab = arg; history.replaceState(null, '', '#settings'); }
+  if (arg && ['access', 'org', 'company', 'money', 'hours', 'sync', 'backup'].includes(arg)) { tab = arg; history.replaceState(null, '', '#settings'); }
   const again = () => B.views.settings(root);
   let body = '';
   if (tab === 'access') body = B.pinReset.panel() + access();
+  if (tab === 'org') body = B.orgUI.html();
   if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'money') body = U.form(MONEY, S()) + `<h3>PAYE bands (monthly)</h3><p class="muted">2026 bands from ZRA. Update them when the 2027 budget changes them.</p><div class="form">${S().paye.map(([top, rate], i) => `<div class="f"><label>Up to (K)</label><input class="pt" data-i="${i}" value="${top == null || top === Infinity ? '' : top}" placeholder="No limit"></div><div class="f"><label>Rate (%)</label><input class="pr" data-i="${i}" value="${rate}"></div>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'hours') body = U.form(HOURS, S()) + `<h3>Work days</h3><div class="chips">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => `<button class="chip wd ${S().workDays.includes(i) ? 'on' : ''}" data-d="${i}">${d}</button>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'sync') body = B.syncUI.settings();
   if (tab === 'backup') body = `<p class="muted" style="margin-top:0">${B.sync.backend ? 'Everything is saved on this device and in the shared online system.' : 'Everything is saved on this device.'} Download a backup every week as well and keep it somewhere safe.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn dark bk">${B.ic('copy')}Download a backup</button><label class="btn ghost">Restore a backup<input type="file" accept=".bandachi,.json,application/json" class="rs" hidden></label><button class="btn ghost danger rsd">${B.sync.backend ? 'Refresh this device from the shared system' : 'Start again with sample data'}</button></div><h3 style="margin-top:26px">Sample data</h3><p class="muted" style="margin-top:0">The system now starts empty, ready for Bandachi's real records. For training, you can load made-up sample records and clear them again later. Real records are not touched.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost lsd">${B.ic('plus')}Load sample data</button><button class="btn ghost danger csd">Clear sample data</button><button class="btn ghost bsd">Bring back what was cleared on this device</button></div>`;
-  root.innerHTML = U.band({ title: 'Settings', sub: 'Only the admin sees this page.' }) + `<div class="content"><div class="card"><div class="tools">${U.tabs([['access', 'People and access'], ['company', 'Company'], ['money', 'Tax and rates'], ['hours', 'Work hours'], ['sync', 'Online sync'], ['backup', 'Backup']], tab)}</div>${body}</div></div>`;
+  root.innerHTML = U.band({ title: 'Settings', sub: 'Only the admin sees this page.' }) + `<div class="content"><div class="card"><div class="tools">${U.tabs([['access', 'People and access'], ['org', 'Departments'], ['company', 'Company'], ['money', 'Tax and rates'], ['hours', 'Work hours'], ['sync', 'Online sync'], ['backup', 'Backup']], tab)}</div>${body}</div></div>`;
   U.bindTabs(root, k => { tab = k; again(); });
   B.pinReset.bindPanel(root, again);
   if (tab === 'sync') B.syncUI.bindSettings(root, again);
+  if (tab === 'org') B.orgUI.bind(root, again);
   const fields = { company: COMPANY, money: MONEY, hours: HOURS }[tab];
   U.$$('.wd', root).forEach(b => (b.onclick = () => b.classList.toggle('on')));
   U.$('.svf', root)?.addEventListener('click', () => {
@@ -4901,12 +4977,14 @@ B.views.settings = (root, arg) => {
   });
   U.$$('tr[data-u]', root).forEach(tr => {
     const u = B.get('users', tr.dataset.u);
-    U.$('.rl', tr).onchange = e => { u.role = e.target.value; B.save(); B.log(`${u.name} is now ${B.role(u)?.name}`); U.toast(`${u.name}: ${B.role(u)?.name}`); };
+    U.$('.rl', tr).onchange = e => {
+      if (e.target.value === '__new') { e.target.value = u.role; return roleSheet({ mods: ['dashboard'] }, again, nr => { u.role = nr.id; B.put('users', u); B.log(`${u.name} is now ${nr.name}`); again(); }); }
+      u.role = e.target.value; B.save(); B.log(`${u.name} is now ${B.role(u)?.name}`); U.toast(`${u.name}: ${B.role(u)?.name}`); };
     U.$$('.sn', tr).forEach(c => (c.onchange = () => { u.sens = U.$$('.sn:checked', tr).map(x => x.dataset.k); B.save(); B.log(`${u.name}: sensitive access ${c.checked ? 'approved' : 'removed'} for ${c.dataset.k}`); U.toast(c.checked ? 'Approved' : 'Access removed'); }));
     U.$('.um', tr).onclick = e => U.menu(e.currentTarget, [{ label: 'Reset PIN', icon: 'lock', fn: () => { u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); U.toast(`${u.name} will set a new PIN at next sign-in`); again(); } }, { label: u.active ? 'Switch off sign-in' : 'Switch sign-in back on', icon: u.active ? 'x' : 'check', fn: () => { u.active = !u.active; B.save(); again(); } }]);
   });
   U.$$('.rolec', root).forEach(b => (b.onclick = () => { const r = B.get('roles', b.dataset.r); if (r.admin) return U.toast('The admin role always sees everything'); roleSheet(r, again); }));
-  U.$('.nr', root)?.addEventListener('click', () => roleSheet({ mods: ['dashboard'] }, again));
+  U.$$('.nr', root).forEach(b => b.addEventListener('click', () => roleSheet({ mods: ['dashboard'] }, again)));
   // backups hold bank details and pay, so they are locked with a passphrase (AES-256-GCM)
   U.$('.bk', root)?.addEventListener('click', async () => {
     const a = await U.dialog({ title: 'Lock the backup with a passphrase', text: 'The backup holds pay and bank details, so it is locked. Use at least 10 characters and keep the passphrase somewhere safe. Without it the backup cannot be opened.', ok: 'Download locked backup', html: '<div class="form" style="margin-top:10px"><div class="f wide"><label for="bp1">Passphrase</label><input id="bp1" type="password" autocomplete="new-password"></div><div class="f wide"><label for="bp2">Type it again</label><input id="bp2" type="password" autocomplete="new-password"></div></div>' });
@@ -4930,6 +5008,75 @@ B.views.settings = (root, arg) => {
 };
 
 })();
+/* views/org */
+(()=>{
+/* Settings › Departments: the admin creates the company's departments, the positions in each,
+   and the role new people in each department start with. */
+const U = B.ui, E = B.esc, O = B.org;
+const ask = async (title, text, ok, value = '', ph = '') => {
+  const a = await U.dialog({ title, text, ok, html: `<div class="form" style="margin-top:10px"><div class="f wide"><input id="og_in" value="${E(value)}" placeholder="${E(ph)}" maxlength="60"></div></div>` });
+  return a ? String(a.og_in || '').trim().replace(/\s+/g, ' ') : null;
+};
+const roleOpts = sel => B.D.roles.filter(r => !r.admin).map(r => `<option value="${E(r.id)}" ${r.id === sel ? 'selected' : ''}>${E(r.name)}</option>`).join('');
+
+const UI = (B.orgUI = {
+  html() {
+    const ds = O.depts();
+    return `<p class="muted" style="margin-top:0">Your company's departments and the positions (job titles) in each. When you add a person or link a new account, you pick from these. Each department has a starting role, which decides what new people in it can open. You can still change any one person's role in People and access.</p>
+    <div class="og-list">${ds.map(d => {
+      const n = O.people(d.name);
+      return `<div class="og-d" data-id="${E(d.id)}"><div class="og-h"><b>${E(d.name)}</b><small>${n} ${n === 1 ? 'person' : 'people'}${d.extra ? ' · not on your list yet' : ''}</small><span class="sp"></span>
+        ${d.extra ? `<button class="btn sm dark og-keep">Add to my list</button>` : `<button class="btn sm ghost og-ren">Rename</button><button class="btn sm ghost danger og-del">Remove</button>`}</div>
+        ${d.extra ? '' : `<div class="form" style="margin-top:6px"><div class="f"><label>Starting role for new people</label><select class="og-role">${roleOpts(O.roleFor(d.name))}</select></div></div>
+        <div class="og-pos">${d.positions.length ? d.positions.map((p, i) => `<span class="chip">${E(p)}<button class="og-px" data-i="${i}" aria-label="Remove ${E(p)}">×</button></span>`).join('') : '<span class="muted">No positions yet.</span>'}</div>
+        <div class="og-add"><input class="og-pin" placeholder="Add a position, e.g. Driver" maxlength="60" aria-label="New position in ${E(d.name)}"><button class="btn sm dark og-padd">${B.ic('plus')}Add</button></div>`}</div>`;
+    }).join('')}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px"><button class="btn dark og-new">${B.ic('plus')}New department</button><button class="btn ghost og-roles">${B.ic('lock')}Roles and what they can open</button></div>`;
+  },
+  bind(root, again) {
+    const all = () => O.depts(), byId = (ds, id) => ds.find(d => d.id === id);
+    U.$('.og-new', root)?.addEventListener('click', async () => {
+      const name = await ask('New department', 'Type the department name.', 'Create department', '', 'e.g. Workshop'); if (!name) return;
+      const ds = all(); if (ds.some(d => d.name.toLowerCase() === name.toLowerCase() && !d.extra)) return U.toast('That department is already there');
+      ds.splice(ds.filter(d => !d.extra).length, 0, { id: 'd_' + B.uid(), name, role: O.roleFor(''), positions: [] });
+      O.save(ds); B.log(`Department ${name} created`); U.toast(`${name} created. Add its positions.`); again();
+    });
+    U.$('.og-roles', root)?.addEventListener('click', () => { location.hash = '#settings/access'; });
+    U.$$('.og-d', root).forEach(box => {
+      const id = box.dataset.id;
+      U.$('.og-keep', box)?.addEventListener('click', () => { const ds = all(), d = byId(ds, id); delete d.extra; d.id = 'd_' + B.uid(); d.role = O.roleFor(''); O.save(ds); again(); });
+      U.$('.og-role', box)?.addEventListener('change', e => { const ds = all(), d = byId(ds, id); d.role = e.target.value; O.save(ds); B.log(`${d.name}: new people start as ${B.D.roles.find(r => r.id === d.role)?.name}`); U.toast('Saved'); });
+      const addPos = () => {
+        const inp = U.$('.og-pin', box), p = inp.value.trim().replace(/\s+/g, ' '); if (!p) return U.shake(inp);
+        const ds = all(), d = byId(ds, id); if (d.positions.some(x => x.toLowerCase() === p.toLowerCase())) { inp.value = ''; return U.toast('Already there'); }
+        d.positions.push(p); O.save(ds); B.log(`Position ${p} added to ${d.name}`); again();
+        setTimeout(() => U.$(`.og-d[data-id="${CSS.escape(id)}"] .og-pin`, root)?.focus(), 30);
+      };
+      U.$('.og-padd', box)?.addEventListener('click', addPos);
+      U.$('.og-pin', box)?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addPos(); } });
+      U.$$('.og-px', box).forEach(b => (b.onclick = () => { const ds = all(), d = byId(ds, id), p = d.positions[+b.dataset.i]; d.positions.splice(+b.dataset.i, 1); O.save(ds); B.log(`Position ${p} removed from ${d.name}`); again(); }));
+      U.$('.og-ren', box)?.addEventListener('click', async () => {
+        const ds = all(), d = byId(ds, id), old = d.name;
+        const name = await ask(`Rename ${old}`, 'Staff in this department move to the new name too.', 'Rename', old); if (!name || name === old) return;
+        if (ds.some(x => x !== d && x.name.toLowerCase() === name.toLowerCase())) return U.toast('Another department has that name');
+        d.name = name; O.save(ds);
+        B.D.staff.filter(s => String(s.dept || '').toLowerCase() === old.toLowerCase()).forEach(s => B.put('staff', { ...s, dept: name }));
+        B.log(`Department ${old} renamed to ${name}`); again();
+      });
+      U.$('.og-del', box)?.addEventListener('click', async () => {
+        const ds = all(), d = byId(ds, id), n = O.people(d.name), others = ds.filter(x => x !== d && !x.extra);
+        if (n && !others.length) return U.toast('Make another department first, so these people have somewhere to go');
+        const a = await U.dialog({ title: `Remove ${d.name}?`, text: n ? `${n} ${n === 1 ? 'person works' : 'people work'} here. Choose where they move.` : 'Its positions are removed too. Staff records are not touched.', ok: 'Remove', danger: true,
+          html: n ? `<div class="form" style="margin-top:10px"><div class="f wide"><select id="og_to">${others.map(x => `<option value="${E(x.name)}">${E(x.name)}</option>`).join('')}</select></div></div>` : '' });
+        if (!a) return;
+        if (n) B.D.staff.filter(s => !s.left && String(s.dept || '').toLowerCase() === d.name.toLowerCase()).forEach(s => B.put('staff', { ...s, dept: a.og_to }));
+        O.save(ds.filter(x => x !== d)); B.log(`Department ${d.name} removed${n ? `, staff moved to ${a.og_to}` : ''}`); again();
+      });
+    });
+  }
+});
+})();
+
 /* views/work */
 (()=>{
 /* Work: how many hours each person actively spends in the system and what they get done, by day, week or month */
@@ -6025,7 +6172,7 @@ const U = B.ui, E = B.esc;
 // sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
   ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['clockin', 'Check in and out', 'id', '*', 'Check in'], ['checks', 'Checks', 'flag', '*']]],
-  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', 'clients'], ['quotes', 'Quotations', 'quote', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
+  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', 'compliance', 'Papers']]],
   ['People', 'people', [['people', 'Staff', 'people', 'people'], ['attendance', 'Attendance', 'id', 'admin'], ['work', 'Work', 'bolt', 'admin'], ['payroll', 'Payroll', 'cash', 'payroll']]],
@@ -6413,20 +6560,26 @@ const linkSheet = (r, again) => {
   const match = staff.find(s => norm(s.name) === norm(r.name)) || staff.find(s => norm(s.name).includes(norm(first(r.name))) && norm(first(r.name)).length > 2);
   const userOf = id => B.D.users.find(u => u.staff === id);
   const roles = B.D.roles.filter(x => !x.admin);
+  let dept = B.org.names().find(n => B.org.positions(n).some(p => p.toLowerCase() === String(r.job || '').toLowerCase())) || B.org.names()[0] || '', pos = r.job || '';
   const draw = sel => {
-    const u = sel && sel !== '__new' ? userOf(sel) : null, role = u?.role || (roles.find(x => x.id === 'r_log') || roles[0])?.id, sens = u?.sens || [];
+    const u = sel && sel !== '__new' ? userOf(sel) : null, role = u?.role || (sel === '__new' ? B.org.roleFor(dept) : '') || (roles.find(x => x.id === 'r_log') || roles[0])?.id, sens = u?.sens || [];
     return `<p class="muted" style="margin-top:0"><b>${E(r.name)}</b>${r.job ? ' · ' + E(r.job) : ''}${r.phone ? ' · ' + E(r.phone) : ''}<br>Asked ${E(B.d(String(r.asked_at || '').slice(0, 10)))}</p>
       <div class="form"><div class="f wide"><label for="lk-st">Which staff member is this?</label><select id="lk-st">
         <option value="__new" ${sel === '__new' ? 'selected' : ''}>New staff record for ${E(r.name)}</option>
         ${staff.map(s => `<option value="${E(s.id)}" ${s.id === sel ? 'selected' : ''}>${E(s.name)}${s.role ? ' · ' + E(s.role) : ''}</option>`).join('')}</select>
         <span class="hint">They get this person's work: their attendance, tasks, messages and pay record.</span></div>
+      ${sel === '__new' ? `<div class="f"><label for="lk-dept">Department</label><select id="lk-dept">${B.org.names().map(n => `<option ${n === dept ? 'selected' : ''}>${E(n)}</option>`).join('')}</select></div>
+      <div class="f"><label for="lk-pos">Position</label><input id="lk-pos" list="lk-pos-dl" value="${E(pos)}" maxlength="60"><datalist id="lk-pos-dl">${B.org.positions(dept).map(p => `<option value="${E(p)}">`).join('')}</datalist></div>` : ''}
       <div class="f wide"><label for="lk-role">Role</label><select id="lk-role">${roles.map(x => `<option value="${E(x.id)}" ${x.id === role ? 'selected' : ''}>${E(x.name)}</option>`).join('')}</select><span class="hint">The role decides which parts of the system they can open.</span></div></div>
       <h3 style="margin:16px 0 6px">Sensitive information</h3><p class="muted" style="margin-top:0">Hidden unless you tick it.</p>
       ${B.SENS.map(([k, l]) => `<label class="check" style="display:flex;padding:6px 0"><input type="checkbox" class="lk-sn" value="${k}" ${sens.includes(k) ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(l)}</label>`).join('')}`;
   };
   const sh = U.sheet({ title: `Link ${r.name}'s account`, body: `<div class="lk-body">${draw(match ? match.id : '__new')}</div>`, foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark lk-go">Link account</button>` });
   const body = U.$('.lk-body', sh.el);
-  const rebind = () => { U.$('#lk-st', body).onchange = e => { body.innerHTML = draw(e.target.value); rebind(); }; };
+  const rebind = () => {
+    U.$('#lk-st', body).onchange = e => { body.innerHTML = draw(e.target.value); rebind(); };
+    const dp = U.$('#lk-dept', body); if (dp) dp.onchange = () => { pos = U.$('#lk-pos', body).value; dept = dp.value; body.innerHTML = draw('__new'); rebind(); };
+  };
   rebind();
   U.$('.cancel', sh.el).onclick = sh.close;
   U.$('.lk-go', sh.el).onclick = async e => {
@@ -6435,7 +6588,9 @@ const linkSheet = (r, again) => {
     if (navigator.onLine === false) return U.toast('Connect to the internet to link the account');
     b.disabled = true; b.textContent = 'Linking…';
     try {
-      const st = sel === '__new' ? B.put('staff', { name: r.name, role: r.job || 'Staff', dept: 'Logistics', phone: r.phone || '', start: B.today() }) : B.get('staff', sel);
+      const nd = U.$('#lk-dept', body)?.value || '', np = (U.$('#lk-pos', body)?.value || r.job || 'Staff').trim() || 'Staff';
+      const st = sel === '__new' ? B.put('staff', { name: r.name, role: np, dept: nd, phone: r.phone || '', start: B.today() }) : B.get('staff', sel);
+      if (sel === '__new') B.org.learn(nd, np);
       if (!st) throw new Error('That staff record is gone');
       let u = userOf(st.id);
       if (u) { u.role = role; u.sens = sens; u.active = true; B.put('users', u); }

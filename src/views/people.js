@@ -2,10 +2,10 @@
 (()=>{
 /* Staff list and the attendance board. Pay and bank details show only to the admin and people the admin approves. */
 const U = B.ui, E = B.esc;
-const DEPTS = ['Admin', 'Logistics', 'Supply', 'Projects'];
+let deptF = '';
 const fields = () => [
   { t: 'h', l: 'Person' }, { k: 'photo', l: 'Photo, so people can be recognised', t: 'photo', wide: true, max: 600 },
-  { k: 'name', l: 'Full name', req: true }, { k: 'role', l: 'Job title', req: true }, { k: 'dept', l: 'Department', t: 'sel', o: DEPTS }, { k: 'phone', l: 'Phone' },
+  { k: 'name', l: 'Full name', req: true }, { k: 'role', l: 'Position (job title)', req: true, list: () => B.org.positions(), hint: 'Pick from the list or type a new one' }, { k: 'dept', l: 'Department', t: 'sel', o: () => B.org.names() }, { k: 'phone', l: 'Phone' },
   { k: 'email', l: 'Email', inputmode: 'email' }, { k: 'start', l: 'Start date', t: 'date' }, { k: 'kin', l: 'Next of kin and phone' },
   { t: 'h', l: 'Driving' }, { k: 'lic', l: 'Driving licence class' }, { k: 'licExp', l: 'Licence expires', t: 'date' },
   ...(B.sees('payroll') ? [{ t: 'h', l: 'Pay and bank', sub: 'Only the admin and people approved for payroll see this' }, { k: 'basic', l: 'Basic pay (K)', t: 'num' }, { k: 'housing', l: 'Housing allowance (K)', t: 'num' }, { k: 'transport', l: 'Transport allowance (K)', t: 'num' }, { k: 'other', l: 'Other allowances (K)', t: 'num' },
@@ -17,17 +17,21 @@ const card = s => { const u = B.D.users.find(x => x.staff === s.id), st = u ? B.
   <span class="att"><i class="dot ${st[1]}"></i>${E(st[0])}</span>${B.sees('payroll') ? `<span class="papers">${s.accNo ? U.pill('Bank added', 'ok') : U.pill('No bank details', 'warn')}<b>${B.money(B.calc.pay(s).net, 0)} take-home</b></span>` : ''}</button>`; };
 
 B.views.people = (root, arg) => {
-  const again = () => B.views.people(root), st = B.D.staff.filter(s => !s.left);
-  root.innerHTML = U.band({ title: 'Staff', sub: 'Everyone at Bandachi, who is at work today, and whose papers need renewing.', acts: B.isAdmin() ? `<button class="btn white add">${B.ic('plus')}Add a person</button>` : '',
-    figs: [{ l: 'Staff', v: String(st.length) }, { l: 'At work now', v: String(st.filter(s => { const u = B.D.users.find(x => x.staff === s.id); return u && ['ok', 'warn'].includes(B.att.state(u.id)[1]) && !B.att.rec(u.id)?.out; }).length) }, { l: 'Monthly pay', v: B.mask('payroll', B.kshort(st.reduce((t, s) => t + B.calc.pay(s).cost, 0))) }] }) + `
-  <div class="content"><div class="card"><div class="tools">${U.searchBox('pq', '', 'Find a person')}</div><div class="fgrid">${st.map(card).join('')}</div></div>
+  const again = () => B.views.people(root), staffAll = B.D.staff.filter(s => !s.left), depts = B.org.names();
+  if (deptF && !depts.includes(deptF)) deptF = '';
+  const st = deptF ? staffAll.filter(s => s.dept === deptF) : staffAll;
+  root.innerHTML = U.band({ title: 'Staff', sub: 'Everyone at Bandachi, who is at work today, and whose papers need renewing.', acts: B.isAdmin() ? `<a class="btn white" href="#settings/org">${B.ic('people')}Departments and positions</a><a class="btn white" href="#settings/access">${B.ic('lock')}Roles</a><button class="btn white add">${B.ic('plus')}Add a person</button>` : '',
+    figs: [{ l: deptF ? `Staff in ${deptF}` : 'Staff', v: String(st.length) }, { l: 'At work now', v: String(st.filter(s => { const u = B.D.users.find(x => x.staff === s.id); return u && ['ok', 'warn'].includes(B.att.state(u.id)[1]) && !B.att.rec(u.id)?.out; }).length) }, { l: 'Monthly pay', v: B.mask('payroll', B.kshort(st.reduce((t, s) => t + B.calc.pay(s).cost, 0))) }] }) + `
+  <div class="content"><div class="card"><div class="tools">${U.searchBox('pq', '', 'Find a person')}</div><div class="chips" style="margin:0 0 14px">${[['', 'All'], ...depts.map(d => [d, d])].map(([k, l]) => `<button class="chip dpf ${k === deptF ? 'on' : ''}" data-d="${E(k)}">${E(l)} <small>${k ? staffAll.filter(s => s.dept === k).length : staffAll.length}</small></button>`).join('')}</div><div class="fgrid">${st.map(card).join('')}</div></div>
   ${B.D.staff.some(s => s.left) ? `<p class="muted">Former staff: ${B.D.staff.filter(s => s.left).map(s => E(s.name)).join(', ')}</p>` : ''}</div>`;
   U.bindSearch(root, 'pq', v => U.filterRows(root, v));
+  U.$$('.dpf', root).forEach(b => (b.onclick = () => { deptF = b.dataset.d; again(); }));
   const edit = s => U.edit({ title: s.id ? s.name : 'New person', fields: fields(), rec: s, coll: 'staff', wide: true, del: false, onSave: (o, isNew) => {
-    if (o && isNew) { B.put('users', { name: o.name, staff: o.id, role: 'r_log', sens: [], pinHash: '', active: true }); U.toast(`${o.name} can now sign in and set a PIN. Set their role in Settings.`); }
+    if (o) B.org.learn(o.dept, o.role);
+    if (o && isNew) { const role = B.org.roleFor(o.dept); B.put('users', { name: o.name, staff: o.id, role, sens: [], pinHash: '', active: true }); U.toast(`${o.name} can now sign in and set a PIN. They start with the ${B.D.roles.find(r => r.id === role)?.name || ''} role.`); }
     again(); } });
   U.$$('.fcard', root).forEach(c => (c.onclick = () => { const s = B.get('staff', c.dataset.id); B.isAdmin() || B.sees('payroll') ? edit(s) : U.sheet({ title: s.name, body: U.dl([['Job', E(s.role)], ['Department', E(s.dept)], ['Phone', E(s.phone || '—')], ['Licence', s.lic ? `${E(s.lic)}, to ${B.d(s.licExp)}` : '—']]) }); }));
-  U.$('.add', root)?.addEventListener('click', () => edit({ dept: 'Logistics', start: B.today(), transport: 600 }));
+  U.$('.add', root)?.addEventListener('click', () => edit({ dept: deptF || B.org.names()[0] || '', start: B.today(), transport: 600 }));
   if (arg) { const s = B.get('staff', arg); if (s) edit(s); }
 };
 

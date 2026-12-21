@@ -547,6 +547,15 @@ body{background:var(--ground)}
 .pad-keys button{height:72px;border-radius:50%;border:0;font-size:24px;font-weight:600;background:var(--glass2);box-shadow:inset 0 1px 0 var(--rim),var(--lift);cursor:pointer;transition:transform .15s var(--spring)}
 .pad-keys button:active{transform:scale(.92)}
 .pad-keys button.fn{background:transparent;box-shadow:none;font-size:14px;color:var(--ink2)}
+.gate .su-entry{margin:14px 0 4px}
+.og-d{border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:0 0 12px;background:var(--card)}
+.og-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.og-h b{font-size:16px}.og-h small{color:var(--ink2)}
+.og-pos{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.og-pos .chip{display:inline-flex;align-items:center;gap:6px;cursor:default}
+.og-pos .chip button{border:0;background:none;cursor:pointer;color:var(--ink3);font-size:16px;line-height:1;padding:0 2px}
+.og-add{display:flex;gap:8px;max-width:460px}.og-add input{flex:1;min-width:0}
+.gate .su-entry .btn{margin:0 auto}
+.su-spin{width:34px;height:34px;margin:18px auto 0;border-radius:50%;border:3px solid var(--ink3);border-top-color:var(--navy);animation:suspin 1s linear infinite}
+@keyframes suspin{to{transform:rotate(360deg)}}
 .gate .credit-line{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:20px;font-size:11px;color:var(--ink3)}
 .gate .credit-line img{height:18px;background:#fff;border-radius:5px;padding:2px 5px}
 

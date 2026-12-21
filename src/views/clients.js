@@ -19,17 +19,19 @@ const FIELDS = [
 const owed = c => B.round(B.D.invoices.filter(i => i.client === c.id && !i.void).reduce((s, i) => s + Math.max(0, C.balance(i)), 0));
 const sales = c => B.round(B.D.invoices.filter(i => i.client === c.id && !i.void).reduce((s, i) => s + C.totals(i).total, 0));
 
-B.clientSheet = (rec, after) => U.edit({ title: rec?.id ? rec.name : 'New client', fields: FIELDS, rec: rec || {}, coll: 'clients', onSave: after });
+// every worker can add a client and change the ones they added; people with Clients in their role manage them all
+B.clientMine = c => B.isAdmin() || B.can('clients') || (!!c?.addedBy && c.addedBy === B.session);
+B.clientSheet = (rec, after) => U.edit({ title: rec?.id ? rec.name : 'New client', fields: FIELDS, rec: rec || { addedBy: B.session }, coll: 'clients', del: B.isAdmin() || B.can('clients'), onSave: after });
 
 const open = (root, id) => {
   const c = B.get('clients', id); if (!c) return;
   const inv = B.D.invoices.filter(i => i.client === id), qs = B.D.quotes.filter(x => x.client === id), trips = B.D.trips.filter(t => t.client === id);
-  const sh = U.sheet({ title: c.name, wide: true, body: `${U.dl([['Contact', E(c.contact || '—')], ['Phone', E(c.phone || '—')], ['Email', E(c.email || '—')], ['Town', E(c.town || '—')], ['Pays within', `${E(c.terms || 30)} days`], ['Owes', `<b>${B.money(owed(c))}</b>`], ['Bought in total', B.money(sales(c))]])}
-    <h3 style="margin:22px 0 8px">Invoices</h3>${U.table([{ l: 'No.', v: i => E(i.no) }, { l: 'Date', v: i => B.d(i.date) }, { l: 'Total', r: 1, v: i => B.money(C.totals(i).total) }, { l: 'Status', v: i => U.pill(...C.invStatus(i)) }], inv.slice(0, 12), 'No invoices yet.')}
+  const sh = U.sheet({ title: c.name, wide: true, body: `${U.dl([['Contact', E(c.contact || '—')], ['Phone', E(c.phone || '—')], ['Email', E(c.email || '—')], ['Town', E(c.town || '—')], ['Pays within', `${E(c.terms || 30)} days`], ...(B.can('invoices') ? [['Owes', `<b>${B.money(owed(c))}</b>`]] : []), ['Bought in total', B.money(sales(c))]])}
+    ${B.can('invoices') ? `<h3 style="margin:22px 0 8px">Invoices</h3>${U.table([{ l: 'No.', v: i => E(i.no) }, { l: 'Date', v: i => B.d(i.date) }, { l: 'Total', r: 1, v: i => B.money(C.totals(i).total) }, { l: 'Status', v: i => U.pill(...C.invStatus(i)) }], inv.slice(0, 12), 'No invoices yet.')}` : ''}
     <p class="muted" style="margin-top:14px">${qs.length} quotations · ${trips.length} trips</p>`,
-    foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span>${B.can('quotes') ? `<a class="btn" href="#quotes/new?client=${E(id)}">${B.ic('quote')}Quotation</a>` : ''}${owed(c) > 0 ? `<button class="btn dark wa">${B.ic('whats')}Payment reminder</button>` : ''}` });
+    foot: `${B.clientMine(c) ? `<button class="btn ghost ed">${B.ic('edit')}Edit</button>` : ''}<span class="sp"></span>${B.can('quotes') ? `<a class="btn" href="#quotes/new?client=${E(id)}">${B.ic('quote')}Quotation</a>` : ''}${owed(c) > 0 ? `<button class="btn dark wa">${B.ic('whats')}Payment reminder</button>` : ''}` });
   U.rowClicks(sh.el, iid => { sh.close(); location.hash = '#invoices/' + iid; });
-  U.$('.ed', sh.el).onclick = () => { sh.close(); B.clientSheet(c, () => B.views.clients(root)); };
+  const ed = U.$('.ed', sh.el); if (ed) ed.onclick = () => { sh.close(); B.clientSheet(c, () => B.views.clients(root)); };
   const wa = U.$('.wa', sh.el);
   if (wa) wa.onclick = () => {
     const due = inv.filter(i => C.balance(i) > 0.005);
@@ -40,13 +42,13 @@ const open = (root, id) => {
 B.views.clients = (root, id) => {
   const list = [...B.D.clients].sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || a.name.localeCompare(b.name));
   const total = B.round(B.D.clients.reduce((s, c) => s + owed(c), 0));
-  root.innerHTML = U.band({ title: 'Clients', sub: 'Everyone Bandachi supplies, delivers for or builds for.', acts: `<button class="btn white add">${B.ic('plus')}New client</button>`, figs: [{ l: 'Clients', v: String(B.D.clients.length) }, { l: 'They owe in total', v: B.kshort(total), hot: true }] }) + `
+  root.innerHTML = U.band({ title: 'Clients', sub: 'Everyone Bandachi supplies, delivers for or builds for.', acts: `<button class="btn white add">${B.ic('plus')}New client</button>`, figs: [{ l: 'Clients', v: String(B.D.clients.length) }, ...(B.can('invoices') ? [{ l: 'They owe in total', v: B.kshort(total), hot: true }] : [])] }) + `
   <div class="content"><div class="card"><div class="tools">${U.searchBox('cq', q, 'Search clients')}</div>
   ${U.table([
-    { l: '', v: c => `<button class="star ${c.fav ? 'on' : ''}" data-star="${E(c.id)}" aria-label="Favourite" aria-pressed="${!!c.fav}">${B.ic('star')}</button>` },
+    ...(B.isAdmin() || B.can('clients') ? [{ l: '', v: c => `<button class="star ${c.fav ? 'on' : ''}" data-star="${E(c.id)}" aria-label="Favourite" aria-pressed="${!!c.fav}">${B.ic('star')}</button>` }] : []),
     { l: 'Client', v: c => `<b>${E(c.name)}</b><span class="sub">${E(c.contact || '')}${c.town ? ' · ' + E(c.town) : ''}</span>` },
     { l: 'Sector', v: c => E(c.sector || '') },
-    { l: 'Owes', r: 1, v: c => { const o = owed(c); return o > 0 ? `<b>${B.money(o)}</b>` : '<span class="muted">Nothing</span>'; } }
+    ...(B.can('invoices') ? [{ l: 'Owes', r: 1, v: c => { const o = owed(c); return o > 0 ? `<b>${B.money(o)}</b>` : '<span class="muted">Nothing</span>'; } }] : [])
   ], list, 'No clients match.')}</div></div>`;
   U.bindSearch(root, 'cq', v => { q = v; U.filterRows(root, v); }); U.filterRows(root, q);
   U.rowClicks(root, cid => open(root, cid));
