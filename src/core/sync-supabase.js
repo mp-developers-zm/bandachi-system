@@ -50,7 +50,7 @@ SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_e
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });
 SB.links = () => SB.rpc('bandachi_links');
 // new staff ask for an account from the sign-in page; the admin links or turns them down
-SB.signup = (name, phone, job) => SB.rpc('bandachi_signup', { p_name: name, p_phone: phone || '', p_job: job || '' });
+SB.signup = (name, phone, job, kind) => SB.rpc('bandachi_signup', { p_name: name, p_phone: phone || '', p_job: job || '', p_kind: kind === 'existing' ? 'existing' : 'new' });
 SB.signupStatus = () => SB.rpc('bandachi_signup_status');
 SB.signups = () => SB.rpc('bandachi_signups');
 SB.decide = (id, appUser, ok) => SB.rpc('bandachi_signup_decide', { p_id: id, p_app_user: appUser || null, p_ok: !!ok });

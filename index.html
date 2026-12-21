@@ -1756,7 +1756,7 @@ SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_e
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });
 SB.links = () => SB.rpc('bandachi_links');
 // new staff ask for an account from the sign-in page; the admin links or turns them down
-SB.signup = (name, phone, job) => SB.rpc('bandachi_signup', { p_name: name, p_phone: phone || '', p_job: job || '' });
+SB.signup = (name, phone, job, kind) => SB.rpc('bandachi_signup', { p_name: name, p_phone: phone || '', p_job: job || '', p_kind: kind === 'existing' ? 'existing' : 'new' });
 SB.signupStatus = () => SB.rpc('bandachi_signup_status');
 SB.signups = () => SB.rpc('bandachi_signups');
 SB.decide = (id, appUser, ok) => SB.rpc('bandachi_signup_decide', { p_id: id, p_app_user: appUser || null, p_ok: !!ok });
@@ -6432,7 +6432,8 @@ B.calc.alerts = () => { const a = base(); if (B.isAdmin()) R.pending().forEach(u
 
 /* app/signup */
 (()=>{
-/* New staff create an account from the sign-in page. Their device is already signed in to the
+/* New staff create an account from the sign-in page. People who already have an account use Sign in
+   on a new phone, and the admin confirms it is them the same way. Their device is already signed in to the
    server on its own (no email code), so the request goes straight to the admin. On the Staff page
    the admin links each new account to a staff record, a role and access; from then on that device
    shares its work with the server whenever it has internet, and the person sets their own PIN. */
@@ -6447,8 +6448,9 @@ S.mine = () => ls.get();
 S.entry = () => {
   if (!SB.config()) return '';
   const m = S.mine();
-  return m ? `<div class="su-entry"><p class="muted" style="margin:0 0 8px">Account request for <b>${E(m.name)}</b> is with the admin.</p><button class="btn dark sm su-open">See my request</button></div>`
-    : `<div class="su-entry"><p class="muted" style="margin:0 0 8px">New at Bandachi and not on the list?</p><button class="btn dark su-new">${B.ic('plus')}Create an account</button></div>`;
+  return m ? `<div class="su-entry"><p class="muted" style="margin:0 0 8px">${m.kind === 'existing' ? 'Sign-in' : 'Account'} request for <b>${E(m.name)}</b> is with the admin.</p><button class="btn dark sm su-open">See my request</button></div>`
+    : `<div class="su-entry"><p class="muted" style="margin:0 0 8px">New at Bandachi and not on the list?</p><button class="btn dark su-new">${B.ic('plus')}Create an account</button>
+      <p class="muted" style="margin:14px 0 8px">Already have an account?</p><button class="btn ghost su-in">${B.ic('lock')}Sign in</button></div>`;
 };
 
 let timer = null, gen = 0;
@@ -6458,30 +6460,36 @@ S.bind = (host, pick, who) => {
   const back = () => { stop(); pick(); };
   const page = html => { stop(); host.onkey = null; host.innerHTML = `<button class="btn ghost sm back">${B.ic('arrow')}Back</button>${html}`; U.$('.back', host).onclick = back; };
 
-  const form = (m = {}) => {
-    page(`<h1>Create your account</h1><p class="muted">Type your details and send them to the admin. The admin links your account to your staff record, then you choose your own PIN.</p>
+  const form = (m = {}, kind = m.kind || 'new') => {
+    const old = kind === 'existing', label = old ? 'Ask the admin to let me in' : 'Send to the admin';
+    const head = old ? `<h1>Sign in on this phone</h1><p class="muted">Type your name and phone number as the admin has them. The admin confirms it is you, then your work comes to this phone and you sign in with your usual PIN.</p>`
+      : `<h1>Create your account</h1><p class="muted">Type your details and send them to the admin. The admin links your account to your staff record, then you choose your own PIN.</p>`;
+    page(`${head}
       <div class="form su-form" style="text-align:left;margin-top:14px"><div class="f wide"><label for="su-name">Full name</label><input id="su-name" autocomplete="name" maxlength="80" value="${E(m.name || '')}"></div>
       <div class="f wide"><label for="su-phone">Phone number</label><input id="su-phone" inputmode="tel" autocomplete="tel" maxlength="30" value="${E(m.phone || '')}" placeholder="e.g. 097 000 0000"></div>
-      <div class="f wide"><label for="su-job">Job title</label><input id="su-job" maxlength="60" value="${E(m.job || '')}" placeholder="e.g. Driver"></div></div>
+      ${old ? '' : `<div class="f wide"><label for="su-job">Job title</label><input id="su-job" maxlength="60" value="${E(m.job || '')}" placeholder="e.g. Driver"></div>`}</div>
       <p class="msg" aria-live="polite" style="min-height:20px;color:var(--bad);margin:8px 0 0"></p>
-      <button class="btn dark su-send" style="margin-top:6px">Send to the admin</button>`);
+      <button class="btn dark su-send" style="margin-top:6px">${label}</button>
+      ${old ? `<p class="muted" style="margin:14px 0 0;font-size:13px">New at Bandachi? <a href="#" class="su-swap">Create an account</a></p>` : `<p class="muted" style="margin:14px 0 0;font-size:13px">Already have an account? <a href="#" class="su-swap">Sign in</a></p>`}`);
     const msg = U.$('.msg', host), go = U.$('.su-send', host);
+    U.$('.su-swap', host).onclick = e => { e.preventDefault(); form({ name: U.$('#su-name', host).value, phone: U.$('#su-phone', host).value }, old ? 'new' : 'existing'); };
     U.$('#su-name', host).focus();
     go.onclick = async () => {
-      const name = U.$('#su-name', host).value.trim().replace(/\s+/g, ' '), phone = U.$('#su-phone', host).value.trim(), job = U.$('#su-job', host).value.trim();
+      const name = U.$('#su-name', host).value.trim().replace(/\s+/g, ' '), phone = U.$('#su-phone', host).value.trim(), job = old ? '' : U.$('#su-job', host).value.trim();
       if (name.length < 2) { msg.textContent = 'Type your full name.'; return U.shake(U.$('#su-name', host)); }
+      if (old && phone.replace(/\D/g, '').length < 6) { msg.textContent = 'Type your phone number, so the admin knows it is you.'; return U.shake(U.$('#su-phone', host)); }
       if (navigator.onLine === false) { msg.textContent = 'Connect to the internet, then send again.'; return; }
       go.disabled = true; go.textContent = 'Sending…'; msg.textContent = '';
       try {
         if (!(await SB.auto())) throw Object.assign(new Error('no session'), { code: 'unavailable' });
-        const r = await SB.signup(name, phone, job);
+        const r = await SB.signup(name, phone, job, kind);
         if (r === 'linked') return approved();
         if (r !== 'ok') throw new Error(r);
-        ls.set({ name, phone, job, at: new Date().toISOString() });
-        B.log?.(`${name} asked for an account`);
+        ls.set({ name, phone, job, kind, at: new Date().toISOString() });
+        B.log?.(old ? `${name} asked to sign in on a new phone` : `${name} asked for an account`);
         waiting();
       } catch (e) {
-        go.disabled = false; go.textContent = 'Send to the admin';
+        go.disabled = false; go.textContent = label;
         msg.textContent = e.code === 'unavailable' || e.code === 'auth' || e.name === 'TypeError' ? 'Could not reach the Bandachi server. Check the internet and try again.' : (e.message || 'Something went wrong. Try again.');
       }
     };
@@ -6489,8 +6497,8 @@ S.bind = (host, pick, who) => {
 
   const waiting = (note = '') => {
     const m = S.mine() || {};
-    page(`<h1>Request sent</h1><p class="muted">Thanks${m.name ? ', ' + E(first(m.name)) : ''}. The admin will link your account to your staff record. This page checks by itself, so you can leave it open or come back later.</p>
-      <div class="note" style="margin:16px 0 0;text-align:left"><b>${E(m.name || '')}</b><span class="muted" style="display:block">${E([m.job, m.phone].filter(Boolean).join(' · ') || 'No phone or job title given')}</span></div>
+    page(`<h1>Request sent</h1><p class="muted">Thanks${m.name ? ', ' + E(first(m.name)) : ''}. ${m.kind === 'existing' ? 'The admin will confirm it is you and let this phone in. Then you sign in with your usual PIN.' : 'The admin will link your account to your staff record.'} This page checks by itself, so you can leave it open or come back later.</p>
+      <div class="note" style="margin:16px 0 0;text-align:left"><b>${E(m.name || '')}</b><span class="muted" style="display:block">${E([m.kind === 'existing' ? 'Sign in on a new phone' : m.job, m.phone].filter(Boolean).join(' · ') || 'No phone or job title given')}</span></div>
       <p class="msg" aria-live="polite" style="min-height:20px;margin:12px 0 0">${E(note || 'Waiting for the admin…')}</p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:8px"><button class="btn dark su-check">Check now</button><button class="btn ghost su-edit">Change my details</button></div>`);
     U.$('.su-check', host).onclick = () => check(true);
@@ -6509,13 +6517,14 @@ S.bind = (host, pick, who) => {
     if (my !== gen) return;
     if (st?.linked) return approved(st.app_user);
     if (st?.status === 'declined') {
+      const kind = S.mine()?.kind || 'new';
       stop(); ls.set(null);
-      page(`<h1>Request turned down</h1><p class="muted">The admin turned down this account request. Speak to the admin, then send a new request if they ask you to.</p><button class="btn dark su-again" style="margin-top:14px">Send a new request</button>`);
-      U.$('.su-again', host).onclick = () => form({});
+      page(`<h1>Request turned down</h1><p class="muted">The admin turned down this request. Speak to the admin, then send a new request if they ask you to.</p><button class="btn dark su-again" style="margin-top:14px">Send a new request</button>`);
+      U.$('.su-again', host).onclick = () => form({}, kind);
       return;
     }
     if (!st?.status) { ls.set(null); return form({}); }
-    if (msg) msg.textContent = loud ? 'Not yet. The admin has not linked your account yet.' : 'Waiting for the admin…';
+    if (msg) msg.textContent = loud ? (S.mine()?.kind === 'existing' ? 'Not yet. The admin has not let this phone in yet.' : 'Not yet. The admin has not linked your account yet.') : 'Waiting for the admin…';
   };
 
   // approved: connect to the shared system, wait for this person's details, then set the PIN
@@ -6538,6 +6547,7 @@ S.bind = (host, pick, who) => {
   };
 
   U.$('.su-new', host)?.addEventListener('click', () => form({}));
+  U.$('.su-in', host)?.addEventListener('click', () => form({}, 'existing'));
   U.$('.su-open', host)?.addEventListener('click', () => { waiting(); check(true); });
   // a device with a request out: quietly check once, so an approved person goes straight to their PIN
   if (S.mine() && navigator.onLine !== false) {
@@ -6557,13 +6567,14 @@ S.load = async () => {
 const linkSheet = (r, again) => {
   const staff = B.D.staff.filter(s => !s.left).sort((a, b) => a.name.localeCompare(b.name));
   const norm = s => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
-  const match = staff.find(s => norm(s.name) === norm(r.name)) || staff.find(s => norm(s.name).includes(norm(first(r.name))) && norm(first(r.name)).length > 2);
+  const digits = v => String(v || '').replace(/\D/g, '').slice(-9);
+  const match = (r.kind === 'existing' && digits(r.phone).length >= 6 && staff.find(s => digits(s.phone) === digits(r.phone))) || staff.find(s => norm(s.name) === norm(r.name)) || staff.find(s => norm(s.name).includes(norm(first(r.name))) && norm(first(r.name)).length > 2);
   const userOf = id => B.D.users.find(u => u.staff === id);
   const roles = B.D.roles.filter(x => !x.admin);
   let dept = B.org.names().find(n => B.org.positions(n).some(p => p.toLowerCase() === String(r.job || '').toLowerCase())) || B.org.names()[0] || '', pos = r.job || '';
   const draw = sel => {
     const u = sel && sel !== '__new' ? userOf(sel) : null, role = u?.role || (sel === '__new' ? B.org.roleFor(dept) : '') || (roles.find(x => x.id === 'r_log') || roles[0])?.id, sens = u?.sens || [];
-    return `<p class="muted" style="margin-top:0"><b>${E(r.name)}</b>${r.job ? ' · ' + E(r.job) : ''}${r.phone ? ' · ' + E(r.phone) : ''}<br>Asked ${E(B.d(String(r.asked_at || '').slice(0, 10)))}</p>
+    return `${r.kind === 'existing' ? `<div class="note" style="margin:0 0 12px">Check it is really ${E(first(r.name))}, for example by calling ${r.phone ? E(r.phone) : 'them'}. Linking moves their account to this new phone; any older phone of theirs stops getting work from the server.</div>` : ''}<p class="muted" style="margin-top:0"><b>${E(r.name)}</b>${r.job ? ' · ' + E(r.job) : ''}${r.phone ? ' · ' + E(r.phone) : ''}<br>Asked ${E(B.d(String(r.asked_at || '').slice(0, 10)))}</p>
       <div class="form"><div class="f wide"><label for="lk-st">Which staff member is this?</label><select id="lk-st">
         <option value="__new" ${sel === '__new' ? 'selected' : ''}>New staff record for ${E(r.name)}</option>
         ${staff.map(s => `<option value="${E(s.id)}" ${s.id === sel ? 'selected' : ''}>${E(s.name)}${s.role ? ' · ' + E(s.role) : ''}</option>`).join('')}</select>
@@ -6574,7 +6585,7 @@ const linkSheet = (r, again) => {
       <h3 style="margin:16px 0 6px">Sensitive information</h3><p class="muted" style="margin-top:0">Hidden unless you tick it.</p>
       ${B.SENS.map(([k, l]) => `<label class="check" style="display:flex;padding:6px 0"><input type="checkbox" class="lk-sn" value="${k}" ${sens.includes(k) ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(l)}</label>`).join('')}`;
   };
-  const sh = U.sheet({ title: `Link ${r.name}'s account`, body: `<div class="lk-body">${draw(match ? match.id : '__new')}</div>`, foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark lk-go">Link account</button>` });
+  const sh = U.sheet({ title: r.kind === 'existing' ? `${r.name} wants to sign in on a new phone` : `Link ${r.name}'s account`, body: `<div class="lk-body">${draw(match ? match.id : '__new')}</div>`, foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark lk-go">Link account</button>` });
   const body = U.$('.lk-body', sh.el);
   const rebind = () => {
     U.$('#lk-st', body).onchange = e => { body.innerHTML = draw(e.target.value); rebind(); };
@@ -6601,7 +6612,7 @@ const linkSheet = (r, again) => {
       B.log(`Linked ${r.name}'s new account to ${st.name} (${B.role(u)?.name || 'role'})`);
       S.waiting = S.waiting.filter(x => x.id !== r.id);
       sh.close(); again();
-      U.success('Account linked', `${st.name} can now open Bandachi on their phone and set a PIN. They get the ${B.role(u)?.name || ''} role and their work, and their phone shares work with the server whenever it is online.`);
+      U.success('Account linked', `${st.name} can now open Bandachi on their phone and ${u.pinHash ? 'sign in with their usual PIN' : 'set a PIN'}. They get the ${B.role(u)?.name || ''} role and their work, and their phone shares work with the server whenever it is online.`);
     } catch (err) { b.disabled = false; b.textContent = 'Link account'; U.toast(err.message || 'Could not link. Check the internet.'); }
   };
 };
@@ -6615,8 +6626,8 @@ S.mount = async (root, again) => {
   }
   const list = await S.load();
   if (!box.isConnected) return;
-  box.innerHTML = list.length ? `<div class="card su-card" style="margin-bottom:16px"><header><h2>New accounts to link</h2></header><p class="muted" style="margin-top:0">These people created an account on the sign-in page. Link each one to their staff record, so they get their role and their work.</p>
-    <div class="list">${list.map(r => `<div class="li"><span class="av">${E(B.initials(r.name))}</span><span class="t"><b>${E(r.name)}</b><span>${E([r.job, r.phone].filter(Boolean).join(' · ') || 'No details')} · asked ${E(B.d(String(r.asked_at || '').slice(0, 10)))}</span></span><button class="btn sm dark su-link" data-id="${E(r.id)}">Link</button><button class="btn sm ghost su-no" data-id="${E(r.id)}">Turn down</button></div>`).join('')}</div></div>` : '';
+  box.innerHTML = list.length ? `<div class="card su-card" style="margin-bottom:16px"><header><h2>New accounts to link</h2></header><p class="muted" style="margin-top:0">These people created an account, or want to sign in on a new phone. Link each one to their staff record, so they get their role and their work.</p>
+    <div class="list">${list.map(r => `<div class="li"><span class="av">${E(B.initials(r.name))}</span><span class="t"><b>${E(r.name)}</b><span>${r.kind === 'existing' ? '<span class="pill warn">New phone</span> ' : ''}${E([r.job, r.phone].filter(Boolean).join(' · ') || 'No details')} · asked ${E(B.d(String(r.asked_at || '').slice(0, 10)))}</span></span><button class="btn sm dark su-link" data-id="${E(r.id)}">Link</button><button class="btn sm ghost su-no" data-id="${E(r.id)}">Turn down</button></div>`).join('')}</div></div>` : '';
   U.$$('.su-link', box).forEach(b => (b.onclick = () => { const r = list.find(x => x.id === b.dataset.id); if (r) linkSheet(r, again); }));
   U.$$('.su-no', box).forEach(b => (b.onclick = async () => {
     const r = list.find(x => x.id === b.dataset.id); if (!r) return;
