@@ -6,34 +6,44 @@ const U = B.ui, E = B.esc, X = B.x, L = B.logi;
 const CATS = ['Fuel', 'Meals', 'Transport', 'Airtime', 'Office', 'Repairs', 'Border and permits', 'Other'];
 let tab = 'claims';
 
-const newClaim = again => {
-  let slip = null;
-  const sh = U.sheet({ title: 'Claim money back', body: `<div class="form"><div class="f"><label for="cm_a">Amount (K) *</label><input id="cm_a" inputmode="decimal"></div><div class="f"><label for="cm_c">Type</label><select id="cm_c">${CATS.map(c => `<option>${c}</option>`).join('')}</select></div>
-    <div class="f wide"><label for="cm_w">What it was for *</label><input id="cm_w" placeholder="e.g. Fuel for the site visit to Chingola"></div><div class="f"><label for="cm_d">Date spent</label><input id="cm_d" type="date" value="${B.today()}"></div>
-    <div class="f"><label>Slip or receipt</label><label class="btn ghost up">${B.ic('doc')}<span>Add a photo</span><input type="file" accept="image/*,application/pdf" hidden></label></div></div>`,
-    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">Send claim</button>` });
-  U.$('.up input', sh.el).onchange = async e => { try { slip = await L.readFile(e.target.files[0]); U.$('.up span', sh.el).textContent = slip.name; } catch (err) { U.toast(err.message); } };
+const filesOf = c => (Array.isArray(c.files) && c.files.length ? c.files : c.slip ? [c.slip] : []);
+// a new claim, or changing one that is still waiting (the person who made it, or the admin)
+const claimSheet = (again, c = null) => {
+  const r = c || { date: B.today(), cat: CATS[0] }, files = filesOf(r);
+  const sh = U.sheet({ title: c ? `Change ${c.no}` : 'Claim money back', body: `<div class="form"><div class="f"><label for="cm_a">Amount (K) *</label><input id="cm_a" inputmode="decimal" value="${E(r.amount ?? '')}"></div><div class="f"><label for="cm_c">Type</label><select id="cm_c">${CATS.map(x => `<option ${x === r.cat ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="f wide"><label for="cm_w">What it was for *</label><input id="cm_w" value="${E(r.what || '')}" placeholder="e.g. Fuel for the site visit to Chingola"></div><div class="f"><label for="cm_d">Date spent *</label><input id="cm_d" type="date" value="${E(r.date || B.today())}" max="${B.today()}"></div>
+    <div class="f wide ffiles" data-k="files"><label>Slips, receipts and other files</label>${U.attach(files)}<input type="hidden" id="cm_f" value="${E(JSON.stringify(files))}"><span class="msg" aria-live="polite"></span></div></div>`,
+    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">${c ? 'Save' : 'Send claim'}</button>` });
   U.$('.cancel', sh.el).onclick = sh.close;
   U.$('.sv', sh.el).onclick = () => {
-    const amount = B.n(U.$('#cm_a', sh.el).value), what = U.$('#cm_w', sh.el).value.trim();
+    const amount = B.n(U.$('#cm_a', sh.el).value), what = U.$('#cm_w', sh.el).value.trim(), date = U.$('#cm_d', sh.el).value;
     if (!(amount > 0)) return U.shake(U.$('#cm_a', sh.el).closest('.f')); if (!what) return U.shake(U.$('#cm_w', sh.el).closest('.f'));
-    const c = B.put('claims', { no: 'CL-' + B.pad(B.next('claim'), 4), date: U.$('#cm_d', sh.el).value || B.today(), by: B.session, amount, cat: U.$('#cm_c', sh.el).value, what, slip, status: 'Waiting' });
-    B.log(`Claim ${c.no} sent for ${B.money(amount)}`); sh.close(); again(); U.success('Claim sent', 'The admin gets it to approve. You can see where it is here.');
+    if (!date || date > B.today()) return U.shake(U.$('#cm_d', sh.el).closest('.f'));
+    let fl = []; try { fl = JSON.parse(U.$('#cm_f', sh.el).value || '[]'); } catch {}
+    if (c) {
+      Object.assign(c, { amount, what, date, cat: U.$('#cm_c', sh.el).value, files: fl, slip: fl[0] || null });
+      B.put('claims', c); B.log(`Claim ${c.no} changed`); sh.close(); again(); U.toast('Claim saved');
+      return;
+    }
+    const n = B.put('claims', { no: 'CL-' + B.pad(B.next('claim'), 4), date, by: B.session, amount, cat: U.$('#cm_c', sh.el).value, what, files: fl, slip: fl[0] || null, status: 'Waiting' });
+    B.log(`Claim ${n.no} sent for ${B.money(amount)}`); sh.close(); again(); U.success('Claim sent', 'The admin gets it to approve. You can change it until it is approved.');
   };
 };
+const newClaim = again => claimSheet(again);
 
 const openClaim = (id, again) => {
   const c = B.get('claims', id); if (!c) return; const admin = B.isAdmin(), payer = B.can('expenses') && (B.sees('finance') || admin);
-  const sh = U.sheet({ title: `${c.no} · ${B.money(c.amount)}`, body: `${U.dl([['From', E(B.name('users', c.by))], ['For', E(c.what)], ['Type', E(c.cat)], ['Spent on', B.d(c.date)], ['Where it is', U.pill(c.status, c.status === 'Paid' ? 'ok' : c.status === 'Approved' ? 'blue' : c.status === 'Turned down' ? 'bad' : 'warn')], c.why && ['Reason', E(c.why)], c.paidOn && ['Paid', `${B.d(c.paidOn)} · ${E(c.how || '')}`]])}${c.slip ? `<button class="btn ghost sl" style="margin-top:12px">${B.ic('doc')}See the slip</button>` : '<p class="muted">No slip added.</p>'}`,
-    foot: `<span class="sp"></span>${admin && c.status === 'Waiting' ? `<button class="btn ghost no">Turn down</button><button class="btn pri ok">${B.ic('check')}Approve</button>` : ''}${payer && c.status === 'Approved' ? `<button class="btn ghost pb">Paid by bank</button><button class="btn pri pc">${B.ic('cash')}Pay from petty cash</button>` : ''}` });
-  U.$('.sl', sh.el)?.addEventListener('click', () => B.viewFile(c.slip, `Slip for ${c.no}`));
+  const sh = U.sheet({ title: `${c.no} · ${B.money(c.amount)}`, body: `${U.dl([['From', E(B.name('users', c.by))], ['For', E(c.what)], ['Type', E(c.cat)], ['Spent on', B.d(c.date)], ['Where it is', U.pill(c.status, c.status === 'Paid' ? 'ok' : c.status === 'Approved' ? 'blue' : c.status === 'Turned down' ? 'bad' : 'warn')], c.why && ['Reason', E(c.why)], c.paidOn && ['Paid', `${B.d(c.paidOn)} · ${E(c.how || '')}`]])}${filesOf(c).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${filesOf(c).map((f, i) => `<button class="btn ghost sl" data-i="${i}">${B.ic('doc')}${E(f.name || 'Slip')}</button>`).join('')}</div>` : '<p class="muted">No slip added.</p>'}`,
+    foot: `${(c.status === 'Waiting' && (c.by === B.session || admin)) ? `<button class="btn ghost ed">${B.ic('edit')}Change</button>` : ''}<span class="sp"></span>${admin && c.status === 'Waiting' ? `<button class="btn ghost no">Turn down</button><button class="btn pri ok">${B.ic('check')}Approve</button>` : ''}${payer && c.status === 'Approved' ? `<button class="btn ghost pb">Paid by bank</button><button class="btn pri pc">${B.ic('cash')}Pay from petty cash</button>` : ''}` });
+  U.$$('.sl', sh.el).forEach(b => b.addEventListener('click', () => B.viewFile(filesOf(c)[+b.dataset.i], `${filesOf(c)[+b.dataset.i]?.name || 'Slip'} · ${c.no}`)));
+  U.$('.ed', sh.el)?.addEventListener('click', () => { sh.close(); claimSheet(again, c); });
   U.$('.ok', sh.el)?.addEventListener('click', () => { c.status = 'Approved'; c.okBy = B.session; c.okOn = B.today(); B.save(); B.log(`Claim ${c.no} approved`); sh.close(); again(); U.toast('Approved. The accountant can pay it now.'); });
   U.$('.no', sh.el)?.addEventListener('click', async () => { const v = await U.dialog({ title: `Turn down ${c.no}?`, ok: 'Turn down', danger: true, html: '<div class="form"><div class="f wide"><label for="cw">Why (they will see this)</label><input id="cw"></div></div>' }); if (!v) return; c.status = 'Turned down'; c.why = v.cw; B.save(); B.log(`Claim ${c.no} turned down`); sh.close(); again(); });
   const pay = how => {
     if (how === 'Petty cash' && X.pettyBal() < B.n(c.amount)) return U.toast(`Petty cash has only ${B.money(X.pettyBal())}. Top it up first.`);
     c.status = 'Paid'; c.paidOn = B.today(); c.how = how;
     if (how === 'Petty cash') B.put('petty', { date: B.today(), kind: 'out', amount: B.n(c.amount), what: `Claim ${c.no} · ${c.what}`, claim: c.id });
-    B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: c.slip ? `Slip with claim ${c.no}` : '', claim: c.id });
+    B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: filesOf(c).length ? `Slip with claim ${c.no}` : '', files: filesOf(c), claim: c.id });
     B.log(`Claim ${c.no} paid, ${how.toLowerCase()}`); const btn = U.$('.pc', sh.el) || U.$('.pb', sh.el); U.confetti(btn); setTimeout(() => { sh.close(); again(); }, 300);
   };
   U.$('.pc', sh.el)?.addEventListener('click', () => pay('Petty cash'));

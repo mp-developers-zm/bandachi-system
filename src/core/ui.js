@@ -24,6 +24,7 @@ U.refOpts = (coll, label = 'name', filter = () => true) => () => [['', 'Chooseâ€
 U.form = (fields, o = {}) => `<div class="form">${fields.map(f => {
   const v = o[f.k] ?? f.d ?? '', id = 'f_' + f.k;
   if (f.t === 'h') return `<h4 class="fsec">${E(f.l)}${f.sub ? `<small>${E(f.sub)}</small>` : ''}</h4>`;
+  if (f.t === 'files') return `<div class="f wide ffiles" data-k="${f.k}"><label>${E(f.l)}</label>${U.attach(Array.isArray(v) ? v : [])}<input type="hidden" id="${id}" value="${E(JSON.stringify(Array.isArray(v) ? v : []))}">${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`;
   if (f.t === 'photo') { const src = B.fileSrc(v) || (typeof v === 'string' ? v : ''); return `<div class="f ${f.wide ? 'wide' : ''} fphoto" data-k="${f.k}"><label>${E(f.l)}</label><div class="ph-pick ${src ? 'has' : ''}"><img alt="" ${src ? `src="${E(src)}"` : ''}><label class="btn sm light ph-btn">${B.ic('plus')}<span>${src ? 'Change photo' : 'Upload a photo'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden data-max="${f.max || 900}"></label><label class="btn sm ghost ph-cam">${B.ic('photo') || B.ic('plus')}<span>Take a picture</span><input type="file" accept="image/*" capture="environment" hidden data-max="${f.max || 900}"></label><small class="ph-drop">or drop a picture here</small><button type="button" class="btn sm ghost ph-rm" ${src ? '' : 'hidden'}>Remove</button><input type="hidden" id="${id}" value="${E(typeof v === 'string' ? v : v ? JSON.stringify(v) : '')}"></div>${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`; }
   if (f.t === 'check') return `<div class="f ${f.wide ? 'wide' : ''}"><label class="check"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(f.l)}</label></div>`;
   const inp = f.t === 'sel' ? `<select id="${id}">${opts(f.o, v)}</select>`
@@ -37,6 +38,7 @@ U.read = (root, fields, o = {}) => {
     const el = U.$('#f_' + f.k, root); if (!el) continue;
     let v = f.t === 'check' ? el.checked : el.value.trim();
     if (f.t === 'photo') v = v.startsWith('{') ? JSON.parse(v) : v ? { data: v, type: 'image/jpeg', name: f.k + '.jpg' } : '';
+    if (f.t === 'files') { try { v = JSON.parse(v || '[]'); } catch { v = []; } if (f.req && !v.length) v = ''; }
     if (f.t === 'num') v = v === '' ? '' : B.n(v);
     const box = el.closest('.f'), msg = box && U.$('.msg', box);
     if (f.req && (v === '' || v == null)) { box.classList.add('err'); msg.textContent = `${f.l} is needed`; bad = bad || box; continue; }
@@ -46,6 +48,24 @@ U.read = (root, fields, o = {}) => {
   if (bad) { U.shake(bad); U.$('input,select,textarea', bad)?.focus(); return null; }
   return o;
 };
+// attached files: a list with open and remove, and a button to add more (photos, PDFs, Word and Excel files)
+U.attach = (files = []) => `<div class="att"><div class="att-list">${files.map((f, i) => `<div class="att-i">${B.ic('doc')}<span class="n">${E(f.name || 'File')}<small>${E([B.logi?.kind?.(f), f.at ? 'added ' + B.d(f.at) : ''].filter(Boolean).join(' Â· '))}</small></span><button type="button" class="btn sm ghost att-open" data-i="${i}">Open</button><button type="button" class="btn sm ghost att-rm" data-i="${i}" aria-label="Remove ${E(f.name || 'file')}">${B.ic('x')}</button></div>`).join('')}</div><label class="btn sm ghost att-add">${B.ic('plus')}<span>Attach files</span><input type="file" multiple hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label></div>`;
+const attBox = el => el.closest('.ffiles') || el.closest('[data-att]');
+const attGet = box => { const h = box.querySelector('input[type=hidden]'); try { return JSON.parse(h.value || '[]'); } catch { return []; } };
+const attSet = (box, list) => { const h = box.querySelector('input[type=hidden]'); h.value = JSON.stringify(list); box.querySelector('.att').outerHTML = U.attach(list); h.dispatchEvent(new Event('change', { bubbles: true })); };
+document.addEventListener('change', async e => {
+  const inp = e.target.closest?.('.att-add input[type=file]'); if (!inp) return;
+  const box = attBox(inp); if (!box) return; const msg = box.querySelector('.msg'), list = attGet(box);
+  for (const file of [...inp.files]) { try { list.push(await B.logi.readFile(file, { any: true })); } catch (err) { if (msg) msg.textContent = `${file.name}: ${err.message}`; else U.toast(err.message); } }
+  if (list.length > 12) { list.length = 12; U.toast('Up to 12 files'); }
+  attSet(box, list);
+});
+document.addEventListener('click', e => {
+  const o = e.target.closest?.('.att-open'), r = e.target.closest?.('.att-rm'); if (!o && !r) return;
+  const box = attBox(o || r); if (!box) return; const list = attGet(box), i = +(o || r).dataset.i;
+  if (o) return B.viewFile?.(list[i], list[i]?.name || 'File');
+  list.splice(i, 1); attSet(box, list);
+});
 U.shake = el => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
 
 U.sheet = ({ title, body, foot = '', wide = false }) => {

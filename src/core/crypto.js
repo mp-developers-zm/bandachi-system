@@ -30,6 +30,8 @@ const K = B.crypto = {
     if (/^[0-9a-f]{64}$/.test(stored)) return { ok: same(B.sha256('bandachi|' + uid + '|' + pin), stored), upgrade: true }; // the old format, read only
     return { ok: false };
   },
+  // SHA-256 of a text, as hex: used to tell whether a document changed after the admin approved it
+  async digest(text) { const h = new Uint8Array(await subtle().digest('SHA-256', te.encode(String(text)))); return Array.from(h, x => x.toString(16).padStart(2, '0')).join(''); },
   isSealed: o => o?.bandachi === SEAL.id,
   async seal(obj, pass) {
     const salt = K.rand(16), iv = K.rand(12), key = await aesKey(await stretch(pass, salt, SEAL.iter));

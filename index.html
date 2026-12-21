@@ -1197,6 +1197,24 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 .doc .tbl thead tr{background:#14294f}.doc .tbl thead th{background:transparent}
 .doc .tot .big{gap:18px}
 .doc .tbl thead th{background:#14294f;box-shadow:2px 0 0 #14294f,-2px 0 0 #14294f}
+/* documents: draft until the admin approves, then signed */
+.doc.draft::before{content:"DRAFT · WAITING FOR APPROVAL";position:absolute;left:50%;top:44%;transform:translate(-50%,-50%) rotate(-28deg);font:800 44px/1 Inter,sans-serif;letter-spacing:.12em;color:rgb(214 40 40/.13);white-space:nowrap;pointer-events:none;z-index:5}
+.doc .sign div.sg .sgi{position:absolute;bottom:calc(100% + 2px);left:0;max-height:58px;max-width:200px;object-fit:contain}
+.doc .sign div.sg .sgn{display:block;margin-top:3px;font-size:9.5px;letter-spacing:.03em;color:#6a7690;white-space:nowrap}
+.doc .lsgi img{max-height:58px;max-width:220px;object-fit:contain;display:block;margin:30px 0 -36px}
+.doc .lsg .sgn{display:block;font-size:10.5px;color:#6a7690;margin-top:4px}
+.apv{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:14px;margin:0 0 12px;font-size:14px}
+.apv svg{width:18px;height:18px;flex:none}.apv span{flex:1;min-width:200px}
+.apv.draft{background:var(--warnbg);color:var(--warn)}.apv.ok{background:var(--okbg);color:var(--ok)}
+.apv span{color:var(--ink)}
+.sig-pad{position:relative;border:1.5px dashed var(--line);border-radius:14px;background:#fff;overflow:hidden}
+.sig-pad canvas{display:block;width:100%;height:auto;aspect-ratio:3/1;touch-action:none;cursor:crosshair}
+.sig-pad .sig-prev{position:absolute;inset:0;margin:auto;max-width:80%;max-height:80%;object-fit:contain;pointer-events:none}
+.att-list{display:flex;flex-direction:column;gap:6px;margin:4px 0 8px}
+.att-i{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.att-i svg{width:16px;height:16px;flex:none}.att-i .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+.att-i .n small{display:block;color:var(--ink2);font-size:11.5px}
+@media print{.doc.draft::before{display:none}}
 </style>
 </head>
 <body>
@@ -1231,7 +1249,7 @@ B.month = s => String(s || '').slice(0, 7);
 B.monthName = m => { const [y, mo] = m.split('-').map(Number); return `${MONL[mo - 1]} ${y}`; };
 B.initials = s => String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets'];
+const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs'];
 B.COLLS = COLLS;
 let mem = null;
 // saving goes through the offline sync (core/sync): this device first, then the shared system when online
@@ -1761,6 +1779,22 @@ SB.signupStatus = () => SB.rpc('bandachi_signup_status');
 SB.signups = () => SB.rpc('bandachi_signups');
 SB.decide = (id, appUser, ok) => SB.rpc('bandachi_signup_decide', { p_id: id, p_app_user: appUser || null, p_ok: !!ok });
 const _out = SB.signOut; SB.signOut = () => { _out(); ls.set(LINK, null); };
+// attached files go to the private file store on the server (not inside the records), for linked people only
+const BUCKET = 'bandachi-files';
+SB.canFiles = () => !!(SB.config() && SB.session() && SB.linked() && navigator.onLine !== false);
+SB.upload = async file => {
+  const c = SB.config(), ext = (String(file.name).match(/\.([A-Za-z0-9]{1,5})$/)?.[1] || 'bin').toLowerCase();
+  const path = `${new Date().toISOString().slice(0, 7)}/${B.uid()}${B.uid()}.${ext}`;
+  const r = await fetch(`${c.url}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + await token(), 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+  if (!r.ok) throw new Error(r.status === 413 ? 'That file is too big for the server.' : 'Could not upload the file. Check the internet and try again.');
+  return path;
+};
+SB.download = async path => {
+  if (!/^[0-9]{4}-[0-9]{2}\/[A-Za-z0-9]{8,80}\.[a-z0-9]{1,5}$/.test(path)) throw new Error('Bad file');
+  const c = SB.config(), r = await fetch(`${c.url}/storage/v1/object/authenticated/${BUCKET}/${path}`, { headers: { apikey: c.key, Authorization: 'Bearer ' + await token() } });
+  if (!r.ok) throw new Error('Could not get the file. Check the internet.');
+  return r.blob();
+};
 const token = async () => {
   let s = SB.session(); if (!s) throw Object.assign(new Error('This device is not signed in to the server'), { code: 'auth' });
   if (Date.now() > s.until) {
@@ -2078,6 +2112,8 @@ const K = B.crypto = {
     if (/^[0-9a-f]{64}$/.test(stored)) return { ok: same(B.sha256('bandachi|' + uid + '|' + pin), stored), upgrade: true }; // the old format, read only
     return { ok: false };
   },
+  // SHA-256 of a text, as hex: used to tell whether a document changed after the admin approved it
+  async digest(text) { const h = new Uint8Array(await subtle().digest('SHA-256', te.encode(String(text)))); return Array.from(h, x => x.toString(16).padStart(2, '0')).join(''); },
   isSealed: o => o?.bandachi === SEAL.id,
   async seal(obj, pass) {
     const salt = K.rand(16), iv = K.rand(12), key = await aesKey(await stretch(pass, salt, SEAL.iter));
@@ -2377,6 +2413,7 @@ U.refOpts = (coll, label = 'name', filter = () => true) => () => [['', 'Choose�
 U.form = (fields, o = {}) => `<div class="form">${fields.map(f => {
   const v = o[f.k] ?? f.d ?? '', id = 'f_' + f.k;
   if (f.t === 'h') return `<h4 class="fsec">${E(f.l)}${f.sub ? `<small>${E(f.sub)}</small>` : ''}</h4>`;
+  if (f.t === 'files') return `<div class="f wide ffiles" data-k="${f.k}"><label>${E(f.l)}</label>${U.attach(Array.isArray(v) ? v : [])}<input type="hidden" id="${id}" value="${E(JSON.stringify(Array.isArray(v) ? v : []))}">${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`;
   if (f.t === 'photo') { const src = B.fileSrc(v) || (typeof v === 'string' ? v : ''); return `<div class="f ${f.wide ? 'wide' : ''} fphoto" data-k="${f.k}"><label>${E(f.l)}</label><div class="ph-pick ${src ? 'has' : ''}"><img alt="" ${src ? `src="${E(src)}"` : ''}><label class="btn sm light ph-btn">${B.ic('plus')}<span>${src ? 'Change photo' : 'Upload a photo'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" hidden data-max="${f.max || 900}"></label><label class="btn sm ghost ph-cam">${B.ic('photo') || B.ic('plus')}<span>Take a picture</span><input type="file" accept="image/*" capture="environment" hidden data-max="${f.max || 900}"></label><small class="ph-drop">or drop a picture here</small><button type="button" class="btn sm ghost ph-rm" ${src ? '' : 'hidden'}>Remove</button><input type="hidden" id="${id}" value="${E(typeof v === 'string' ? v : v ? JSON.stringify(v) : '')}"></div>${f.hint ? `<span class="hint">${E(f.hint)}</span>` : ''}<span class="msg" aria-live="polite"></span></div>`; }
   if (f.t === 'check') return `<div class="f ${f.wide ? 'wide' : ''}"><label class="check"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span class="box"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>${E(f.l)}</label></div>`;
   const inp = f.t === 'sel' ? `<select id="${id}">${opts(f.o, v)}</select>`
@@ -2390,6 +2427,7 @@ U.read = (root, fields, o = {}) => {
     const el = U.$('#f_' + f.k, root); if (!el) continue;
     let v = f.t === 'check' ? el.checked : el.value.trim();
     if (f.t === 'photo') v = v.startsWith('{') ? JSON.parse(v) : v ? { data: v, type: 'image/jpeg', name: f.k + '.jpg' } : '';
+    if (f.t === 'files') { try { v = JSON.parse(v || '[]'); } catch { v = []; } if (f.req && !v.length) v = ''; }
     if (f.t === 'num') v = v === '' ? '' : B.n(v);
     const box = el.closest('.f'), msg = box && U.$('.msg', box);
     if (f.req && (v === '' || v == null)) { box.classList.add('err'); msg.textContent = `${f.l} is needed`; bad = bad || box; continue; }
@@ -2399,6 +2437,24 @@ U.read = (root, fields, o = {}) => {
   if (bad) { U.shake(bad); U.$('input,select,textarea', bad)?.focus(); return null; }
   return o;
 };
+// attached files: a list with open and remove, and a button to add more (photos, PDFs, Word and Excel files)
+U.attach = (files = []) => `<div class="att"><div class="att-list">${files.map((f, i) => `<div class="att-i">${B.ic('doc')}<span class="n">${E(f.name || 'File')}<small>${E([B.logi?.kind?.(f), f.at ? 'added ' + B.d(f.at) : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="btn sm ghost att-open" data-i="${i}">Open</button><button type="button" class="btn sm ghost att-rm" data-i="${i}" aria-label="Remove ${E(f.name || 'file')}">${B.ic('x')}</button></div>`).join('')}</div><label class="btn sm ghost att-add">${B.ic('plus')}<span>Attach files</span><input type="file" multiple hidden accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label></div>`;
+const attBox = el => el.closest('.ffiles') || el.closest('[data-att]');
+const attGet = box => { const h = box.querySelector('input[type=hidden]'); try { return JSON.parse(h.value || '[]'); } catch { return []; } };
+const attSet = (box, list) => { const h = box.querySelector('input[type=hidden]'); h.value = JSON.stringify(list); box.querySelector('.att').outerHTML = U.attach(list); h.dispatchEvent(new Event('change', { bubbles: true })); };
+document.addEventListener('change', async e => {
+  const inp = e.target.closest?.('.att-add input[type=file]'); if (!inp) return;
+  const box = attBox(inp); if (!box) return; const msg = box.querySelector('.msg'), list = attGet(box);
+  for (const file of [...inp.files]) { try { list.push(await B.logi.readFile(file, { any: true })); } catch (err) { if (msg) msg.textContent = `${file.name}: ${err.message}`; else U.toast(err.message); } }
+  if (list.length > 12) { list.length = 12; U.toast('Up to 12 files'); }
+  attSet(box, list);
+});
+document.addEventListener('click', e => {
+  const o = e.target.closest?.('.att-open'), r = e.target.closest?.('.att-rm'); if (!o && !r) return;
+  const box = attBox(o || r); if (!box) return; const list = attGet(box), i = +(o || r).dataset.i;
+  if (o) return B.viewFile?.(list[i], list[i]?.name || 'File');
+  list.splice(i, 1); attSet(box, list);
+});
 U.shake = el => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
 
 U.sheet = ({ title, body, foot = '', wide = false }) => {
@@ -2571,11 +2627,19 @@ L.tel = p => 'tel:+' + L.digits(p);
 L.safeUrl = u => { try { const x = new URL(String(u || '')); return ['http:', 'https:'].includes(x.protocol) ? x.href : ''; } catch { return ''; } };
 
 // a file picked by the user, read as a data link (photos and PDFs only, 2 MB at most)
-L.readFile = file => new Promise((res, rej) => {
+const OFFICE = /\.(docx?|xlsx?|csv|txt)$/i;
+L.kind = f => /^image\//.test(f?.type || '') ? 'Photo' : /pdf/.test(f?.type || '') ? 'PDF' : /\.docx?$/i.test(f?.name || '') ? 'Word' : /\.(xlsx?|csv)$/i.test(f?.name || '') ? 'Excel' : 'File';
+L.readFile = (file, o = {}) => new Promise((res, rej) => {
   if (!file) return rej(new Error('No file'));
-  if (!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(file.type)) return rej(new Error('Use a photo (JPG, PNG) or a PDF.'));
+  const okType = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(file.type) || (o.any && OFFICE.test(file.name));
+  if (!okType) return rej(new Error(o.any ? 'Use a photo, a PDF, or a Word or Excel file.' : 'Use a photo (JPG, PNG) or a PDF.'));
+  if (o.any && B.supa?.canFiles?.()) {
+    if (file.size > 10 * 1024 * 1024) return rej(new Error('That file is over 10 MB. Compress it or split it.'));
+    return B.supa.upload(file).then(path => res({ name: file.name.slice(0, 80), type: file.type || 'application/octet-stream', size: file.size, sb: path, at: B.today() }), rej);
+  }
+  if (o.any && file.size > 300 * 1024) return rej(new Error('Connect to the internet to attach files over 300 KB.'));
   if (file.size > 2 * 1024 * 1024) return rej(new Error('That file is over 2 MB. Take a smaller photo or compress the PDF.'));
-  const fr = new FileReader(); fr.onload = () => res({ name: file.name.slice(0, 80), type: file.type, data: fr.result, at: B.today() }); fr.onerror = () => rej(new Error('Could not read the file.')); fr.readAsDataURL(file);
+  const fr = new FileReader(); fr.onload = () => res({ name: file.name.slice(0, 80), type: file.type || 'application/octet-stream', data: fr.result, at: B.today() }); fr.onerror = () => rej(new Error('Could not read the file.')); fr.readAsDataURL(file);
 });
 
 // spreadsheet download (cells starting with = + - @ are made safe for Excel)
@@ -3423,7 +3487,7 @@ const totals = (doc, label = 'TOTAL DUE', amount) => {
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
 const terms = txt => `<div class="terms"><div class="lab">TERMS</div>${String(txt || '').split('\n').filter(Boolean).map(t => { const m = t.match(/^([^.]{2,24}\.)\s+(.+)$/); return `<p>${m ? `<b>${E(m[1])}</b> ${E(m[2])}` : E(t)}</p>`; }).join('')}</div>`;
-const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div>${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
+const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
 const accept = c => `<div class="accept"><div class="lab">ACCEPTED BY THE CLIENT</div><p>We accept this quotation and its terms${c.name ? ` for ${E(c.name)}` : ''}.</p><div class="sign"><div>NAME</div><div>SIGNATURE AND STAMP</div><div>DATE</div></div></div>`;
 const hd = (eyebrow, title, rows, big) => `<div class="hd"><div class="l">${eyebrow}</div><div class="nbox"><div><span>${rows[0][0]}</span><b>${E(rows[0][1])}</b></div>${rows.slice(1).map(([k, v]) => `<div><span>${k}</span><b>${E(v)}</b></div>`).join('')}</div></div>`;
 
@@ -3536,7 +3600,7 @@ B.doc = (kind, r) => {
     <p style="margin:26px 0 0;font-size:13.5px;line-height:1.55">${nl(r.to)}</p>
     <p style="margin:22px 0 0;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px">RE: ${E(String(r.subject || '').toUpperCase())}</p>
     <div style="margin-top:16px;font-size:13.5px;line-height:1.65">${String(r.body || '').split(/\n\n+/).map(p => `<p style="margin:0 0 12px">${nl(p)}</p>`).join('')}</div>
-    <div style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
+    <div class="lsg" style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
     <div style="flex:1"></div>${foot()}</article>`;
   }
   return '';
@@ -3558,6 +3622,212 @@ B.fitDoc = wrap => { const d = wrap.querySelector('.doc'); if (!d) return; const
 B.docView = html => `<div class="docwrap"><div class="docin" style="margin:0 auto">${html}</div></div>`;
 
 })();
+/* core/approve */
+(()=>{
+/* Every document that leaves Bandachi (quotation, invoice, receipt, purchase order, delivery note, letter,
+   credit and debit note, request for quotation, payslip, statement) is a draft until the admin approves it.
+   Only then can it be printed or saved as a PDF, and it carries the admin's signature.
+   An approval holds a SHA-256 fingerprint of the document as the admin saw it, so a later change to the
+   document makes it a draft again. Only the admin can save approvals (the server checks this too).
+   Staff who open a draft send a request; the admin sees the requests on the Approvals page. */
+const U = () => B.ui, E = B.esc;
+const GATED = { quote: 'quotes', invoice: 'invoices', receipt: 'payments', po: 'pos', waybill: 'waybills', letter: 'letters', cnote: 'cnotes', dnote: 'dnotes', rfq: 'rfqs', payslip: 'payroll', statement: 'clients' };
+const NAMES = { quote: 'Quotation', invoice: 'Invoice', receipt: 'Receipt', po: 'Purchase order', waybill: 'Delivery note', letter: 'Letter', cnote: 'Credit note', dnote: 'Debit note', rfq: 'Request for quotation', payslip: 'Payslip', statement: 'Statement' };
+const A = (B.approve = {});
+
+// the document's key: what kind it is and which record it comes from
+const keyOf = (kind, r) => {
+  if (!GATED[kind] || !r) return '';
+  if (kind === 'payslip') return r.run?.id && (r.staff?.id || r.line?.staff) ? `payslip:${r.run.id}:${r.staff?.id || r.line.staff}` : '';
+  if (kind === 'statement') return r.client?.id ? `statement:${r.client.id}` : '';
+  if (kind === 'rfq') return r.id ? `rfq:${r.id}:${r.sup?.id || ''}` : '';
+  return r.id ? `${kind}:${r.id}` : '';
+};
+const idOf = key => key.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+A.keyOf = keyOf;
+
+// build a document again from its key (the admin's Approvals page uses this, never text sent by staff)
+const argsOf = key => {
+  const [kind, a, b] = String(key).split(':'), coll = GATED[kind]; if (!coll) return null;
+  if (kind === 'payslip') { const run = B.get('payroll', a), line = run?.lines?.find(l => l.staff === b); return run && line ? [kind, { run, line, staff: B.get('staff', b) }] : null; }
+  if (kind === 'statement') { const c = B.get('clients', a); if (!c || !B.x?.statement) return null; const from = B.addDays(B.today(), -90); return [kind, { client: c, from, st: B.x.statement(c.id, from), ages: B.x.creditState(c) }]; }
+  if (kind === 'rfq') { const q = B.get('rfqs', a); return q ? [kind, { ...q, sup: B.get('suppliers', b) }] : null; }
+  const r = B.get(coll, a); return r ? [kind, r] : null;
+};
+A.titleOf = key => { const x = argsOf(key); if (!x) return 'A document that is no longer here'; const [k, r] = x; const no = r.no || (k === 'payslip' ? `${r.staff?.name || ''}, ${B.monthName?.(r.run.month) || ''}` : k === 'statement' ? r.client.name : k === 'letter' ? r.subject : ''); return `${NAMES[k]} ${no || ''}`.trim(); };
+
+// fingerprints, worked out once per version of a document
+const fps = new Map(), base = new Map(), waiting = new Set();
+const remember = (m, k, v) => { m.delete(k); m.set(k, v); if (m.size > 80) m.delete(m.keys().next().value); };
+const fpOf = html => fps.get(html);
+const hashIt = (key, html) => {
+  if (fps.has(html) || waiting.has(html) || !B.crypto?.digest) return;
+  waiting.add(html);
+  B.crypto.digest(html).then(h => { remember(fps, html, h); waiting.delete(html); refresh(key); }).catch(() => waiting.delete(html));
+};
+const approvalOf = key => B.D.approvals?.find(a => a.id === idOf(key) && a.key === key);
+const okFor = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
+
+const sig = () => B.D.settings.signature || '';
+const signedBy = a => a?.name || B.name('users', a?.by) || 'the admin';
+const stampSig = (html, a) => {
+  const img = sig() ? `<img class="sgi" src="${E(sig())}" alt="Signature of ${E(signedBy(a))}">` : '';
+  const who = `<small class="sgn">Approved by ${E(signedBy(a))}${a?.at ? `, ${E(B.d(String(a.at).slice(0, 10)))}` : ''}</small>`;
+  if (html.includes('<div class="sg">')) return html.replace(/<div class="sg">([^<]*)<\/div>/, (m, t) => `<div class="sg signed">${img}${t}${who}</div>`);
+  if (html.includes('<div class="lsg"')) return html.replace('<div class="lsg"', `${img ? `<div class="lsgi">${img}</div>` : ''}<div class="lsg"`).replace(/(<div class="lsg"[^>]*><b[^>]*>[^<]*<\/b><div[^>]*>[^<]*<\/div>)/, `$1${who}`);
+  return html.replace('<div class="co">', `<div class="sign"><div></div><div class="sg signed">${img}SIGNATURE${who}</div><div></div></div><div class="co">`);
+};
+// the document as it should show: signed if approved, marked as a draft if not
+const mark = (key, html) => {
+  if (!key) return html.replace('<article class="doc', '<article data-dk="" class="draft doc');
+  if (okFor(key, html)) return stampSig(html.replace('<article class="doc', `<article data-dk="${E(key)}" class="signed doc`), approvalOf(key));
+  return html.replace('<article class="doc', `<article data-dk="${E(key)}" class="draft doc`);
+};
+
+// every document goes through here
+const build = B.doc;
+B.doc = (kind, r) => {
+  const html = build(kind, r); if (!html || !GATED[kind]) return html;
+  const key = keyOf(kind, r);
+  if (key) { remember(base, key, html); hashIt(key, html); }
+  return mark(key, html);
+};
+// when a fingerprint or approval arrives, redraw that document where it is on screen
+const refresh = key => {
+  const html = base.get(key); if (!html) return;
+  document.querySelectorAll('article.doc[data-dk]').forEach(d => {
+    if (d.dataset.dk !== key) return;
+    const was = d.classList.contains('signed'), now = okFor(key, html); if (was === now) return;
+    const t = document.createElement('div'); t.innerHTML = mark(key, html); const n = t.firstElementChild; if (!n) return;
+    n.setAttribute('style', d.getAttribute('style') || ''); d.replaceWith(n);
+  });
+  document.querySelectorAll(`.apv[data-dk]`).forEach(b => { if (b.dataset.dk === key) b.outerHTML = bar(key); });
+};
+A.refresh = refresh;
+
+// asking and approving
+A.request = key => {
+  if (!key || B.isAdmin() || !B.session) return;
+  const id = idOf(key).slice(0, 88) + '__' + String(B.session).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30), there = B.get('docreqs', id);
+  if (there && there.key === key) return;
+  B.put('docreqs', { id, key, by: B.session, at: new Date().toISOString(), title: A.titleOf(key) });
+};
+A.waiting = () => B.D.docreqs.filter(q => { const a = approvalOf(q.key); return !a || String(a.at) < String(q.at); });
+A.approve = async key => {
+  if (!B.isAdmin()) return false;
+  const x = argsOf(key); if (!x) { U().toast('That document is no longer here'); return false; }
+  const html = build(x[0], x[1]); remember(base, key, html);
+  const fp = await B.crypto.digest(html); remember(fps, html, fp);
+  B.put('approvals', { id: idOf(key), key, fp, by: B.session, name: B.D.settings.signName || B.me()?.name || 'Admin', at: new Date().toISOString() });
+  B.D.docreqs.filter(q => q.key === key).forEach(q => B.del('docreqs', q.id));
+  B.log(`Approved ${A.titleOf(key)}`);
+  refresh(key); return true;
+};
+A.unapprove = key => { const a = approvalOf(key); if (a && B.isAdmin()) { B.del('approvals', a.id); B.log(`Took back the approval of ${A.titleOf(key)}`); refresh(key); } };
+A.isOk = async key => {
+  const html = base.get(key); if (!html) return false;
+  if (!fps.has(html)) remember(fps, html, await B.crypto.digest(html));
+  return okFor(key, html);
+};
+A.signedHtml = key => mark(key, base.get(key) || '');
+
+// printing and saving as PDF only once approved
+const print = B.print;
+B.print = async html => {
+  const m = /<article data-dk="([^"]*)"/.exec(String(html || ''));
+  if (!m) return print(html);
+  const key = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  if (!key) return U().dialog({ title: 'Save it first', text: 'Save the document, then the admin can approve it. It can be printed once it is approved.', cancel: '', ok: 'OK' });
+  if (await A.isOk(key)) return print(A.signedHtml(key));
+  if (B.isAdmin()) {
+    if (!sig() && !(await A.sigSheet())) return;
+    if (!(await U().dialog({ title: `Approve ${A.titleOf(key)}?`, text: 'Your signature goes on it, and it can then be printed or saved as a PDF by whoever can open it. If it changes later, it needs your approval again.', ok: 'Approve and print' }))) return;
+    if (await A.approve(key)) print(A.signedHtml(key));
+    return;
+  }
+  A.request(key);
+  U().dialog({ title: 'Waiting for the admin', text: 'This document is a draft until the admin approves it. The admin has been asked. Once approved, you can print it or save it as a PDF, with the admin\'s signature on it.', cancel: '', ok: 'OK' });
+};
+
+// the bar above a document in its window
+const bar = key => {
+  if (key == null) return '';
+  const html = base.get(key) || '', ok = key && okFor(key, html), a = approvalOf(key), admin = B.isAdmin();
+  if (!key) return `<div class="apv draft" data-dk="">${B.ic('lock')}<span><b>Draft.</b> Save it, then the admin approves it before it can be printed.</span></div>`;
+  if (ok) return `<div class="apv ok" data-dk="${E(key)}">${B.ic('check')}<span><b>Approved</b> by ${E(signedBy(a))}${a?.at ? ` on ${E(B.d(String(a.at).slice(0, 10)))}` : ''}. Ready to print or save as a PDF.</span>${admin ? `<button class="btn sm ghost apv-undo" data-dk="${E(key)}">Take back</button>` : ''}</div>`;
+  const asked = B.D.docreqs.some(q => q.key === key);
+  return `<div class="apv draft" data-dk="${E(key)}">${B.ic('lock')}<span><b>Waiting for approval.</b> ${admin ? (asked ? 'Staff asked you to approve this.' : 'Approve it to sign it and allow printing.') : 'The admin approves it before it can be printed or saved as a PDF.'}</span>${admin ? `<button class="btn sm dark apv-go" data-dk="${E(key)}">${B.ic('check')}Approve and sign</button>` : ''}</div>`;
+};
+const view = B.docView;
+B.docView = html => {
+  const m = /<article data-dk="([^"]*)"/.exec(String(html || ''));
+  if (!m) return view(html);
+  const key = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+  if (key && !B.isAdmin()) setTimeout(() => { A.isOk(key).then(ok => { if (!ok) A.request(key); }); }, 0);
+  return bar(key) + view(html);
+};
+document.addEventListener('click', async e => {
+  const go = e.target.closest?.('.apv-go'), undo = e.target.closest?.('.apv-undo');
+  if (go) { if (!sig() && !(await A.sigSheet())) return; go.disabled = true; if (await A.approve(go.dataset.dk)) U().toast('Approved and signed'); else go.disabled = false; }
+  if (undo && await U().dialog({ title: 'Take back the approval?', text: 'It becomes a draft again and cannot be printed until you approve it again.', ok: 'Take back', danger: true })) A.unapprove(undo.dataset.dk);
+});
+
+// the admin's signature: a picture, kept in the shared settings (not in the website files)
+A.sigSheet = () => new Promise(done => {
+  const s = B.D.settings, ui = U();
+  let pic = s.signature || '';
+  const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">It goes on every document you approve. Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
+    <div class="sig-pad"><canvas width="600" height="200" aria-label="Sign here"></canvas><img class="sig-prev" alt="" ${pic ? `src="${E(pic)}"` : 'hidden'}></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ghost">${B.ic('plus')}Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp" hidden class="sig-up"></label><button class="btn ghost sig-clear">Clear</button></div>
+    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || B.me()?.name || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
+    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sig-save">Save signature</button>` });
+  const cv = ui.$('canvas', sh.el), x = cv.getContext('2d'), prev = ui.$('.sig-prev', sh.el); let drew = false, down = false;
+  x.lineWidth = 3.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14294f';
+  const pt = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = e => { down = true; cv.setPointerCapture(e.pointerId); const [a, b] = pt(e); x.beginPath(); x.moveTo(a, b); if (pic) { pic = ''; prev.hidden = true; } };
+  cv.onpointermove = e => { if (!down) return; const [a, b] = pt(e); x.lineTo(a, b); x.stroke(); drew = true; };
+  cv.onpointerup = () => (down = false);
+  ui.$('.sig-clear', sh.el).onclick = () => { x.clearRect(0, 0, cv.width, cv.height); drew = false; pic = ''; prev.hidden = true; };
+  ui.$('.sig-up', sh.el).onchange = e => {
+    const f = e.target.files[0]; if (!f) return; const msg = ui.$('.msg', sh.el);
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type) || f.size > 3e6) { msg.textContent = 'Use a PNG or JPG picture under 3 MB.'; return; }
+    const url = URL.createObjectURL(f), im = new Image();
+    im.onload = () => { const k = Math.min(1, 600 / im.width, 220 / im.height), c = document.createElement('canvas'); c.width = Math.round(im.width * k) || 1; c.height = Math.round(im.height * k) || 1; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); pic = c.toDataURL('image/png'); prev.src = pic; prev.hidden = false; x.clearRect(0, 0, cv.width, cv.height); drew = false; URL.revokeObjectURL(url); msg.textContent = ''; };
+    im.onerror = () => { msg.textContent = 'That picture could not be opened.'; URL.revokeObjectURL(url); };
+    im.src = url;
+  };
+  const close = v => { sh.close(); done(v); };
+  ui.$('.cancel', sh.el).onclick = () => close(false);
+  ui.$('.sig-save', sh.el).onclick = () => {
+    const out = pic || (drew ? cv.toDataURL('image/png') : '');
+    if (!out) { ui.$('.msg', sh.el).textContent = 'Sign in the box or upload a picture first.'; return; }
+    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || B.me()?.name || 'Admin'; B.save(); B.log('Admin signature saved');
+    ui.toast('Signature saved'); close(true);
+  };
+});
+A.sigPanel = () => `<h3 style="margin-top:24px">Signature on approved documents</h3><p class="muted" style="margin-top:0">Documents can be printed only after you approve them, and they then carry this signature.</p>
+  <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">${sig() ? `<img src="${E(sig())}" alt="Your signature" style="max-height:70px;max-width:240px;background:#fff;border-radius:10px;padding:6px 10px;border:1px solid var(--line)"><span class="muted">${E(B.D.settings.signName || '')}</span>` : '<span class="muted">No signature yet.</span>'}<button class="btn ghost sig-edit">${B.ic('edit')}${sig() ? 'Change signature' : 'Add your signature'}</button></div>`;
+A.bindSigPanel = (root, again) => B.ui.$('.sig-edit', root)?.addEventListener('click', async () => { if (await A.sigSheet()) again(); });
+
+// the admin's list of documents waiting
+B.views.approvals = (root) => {
+  const ui = U(), again = () => B.views.approvals(root);
+  if (!B.isAdmin()) { root.innerHTML = ui.band({ title: 'Approvals', sub: 'Only the admin approves documents.' }); return; }
+  const list = A.waiting().sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const recent = [...B.D.approvals].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
+  root.innerHTML = ui.band({ title: 'Approvals', sub: 'Documents are drafts until you approve them. Approving puts your signature on them and lets staff print or save them as a PDF.', acts: `<button class="btn white sig-edit">${B.ic('edit')}${sig() ? 'My signature' : 'Add my signature'}</button>`,
+    figs: [{ l: 'Waiting', v: String(list.length), hot: list.length > 0 }, { l: 'Approved', v: String(B.D.approvals.length) }] }) + `
+  <div class="content"><div class="card"><header><h2>Waiting for you</h2></header>${list.length ? `<div class="list">${list.map(q => `<div class="li"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(A.titleOf(q.key))}</b><span>Asked by ${E(B.name('users', q.by) || 'staff')} · ${E(B.d(String(q.at || '').slice(0, 10)))}</span></span><button class="btn sm ghost ap-see" data-k="${E(q.key)}">Look</button><button class="btn sm dark ap-ok" data-k="${E(q.key)}">${B.ic('check')}Approve</button></div>`).join('')}</div>` : '<p class="muted">Nothing waiting. New documents show here when staff open them.</p>'}</div>
+  <div class="card"><header><h2>Approved lately</h2></header>${recent.length ? `<div class="list">${recent.map(a => `<div class="li"><span class="ic ok">${B.ic('check')}</span><span class="t"><b>${E(A.titleOf(a.key))}</b><span>${E(B.d(String(a.at || '').slice(0, 10)))}</span></span><button class="btn sm ghost ap-see" data-k="${E(a.key)}">Look</button></div>`).join('')}</div>` : '<p class="muted">None yet.</p>'}</div></div>`;
+  A.bindSigPanel(root, again);
+  ui.$$('.ap-see', root).forEach(b => (b.onclick = () => { const x = argsOf(b.dataset.k); if (!x) return ui.toast('That document is no longer here'); const sh = B.showDoc(A.titleOf(b.dataset.k), B.doc(x[0], x[1])); const t = setInterval(() => { if (!sh.el.isConnected) { clearInterval(t); again(); } }, 800); }));
+  ui.$$('.ap-ok', root).forEach(b => (b.onclick = async () => { if (!sig() && !(await A.sigSheet())) return; b.disabled = true; if (await A.approve(b.dataset.k)) { ui.toast('Approved and signed'); again(); } else b.disabled = false; }));
+};
+// Needs attention counts the waiting ones for the admin
+const alerts = B.calc?.alerts;
+if (alerts) B.calc.alerts = () => { const a = alerts(); const n = B.isAdmin() ? A.waiting().length : 0; if (n) a.unshift({ k: 'warn', ic: 'doc', t: `${n} ${n === 1 ? 'document' : 'documents'} to approve`, s: 'Staff are waiting to print them', go: '#approvals' }); return a; };
+})();
+
 /* views/dashboard */
 (()=>{
 /* Home: the day at a glance */
@@ -3866,6 +4136,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     : { date: B.today(), due: B.addDays(B.today(), s.payDays), vat: s.vatDefault, division: 'Logistics', lines: [{}], ...r });
   const fields = [
     { t: 'h', l: 'Client and dates' },
+    { k: 'no', l: kind === 'quote' ? 'Quotation number' : 'Invoice number', ph: kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1), hint: r.id ? 'Change it only if it must match a number already given out.' : 'Leave it to get the next number, or type the number you need.' },
     { k: 'client', l: 'Client', t: 'sel', o: U.refOpts('clients'), req: true },
     { k: 'division', l: 'Part of the business', t: 'sel', o: ['Logistics', 'Supply', 'Projects'] },
     { k: 'date', l: 'Date', t: 'date', req: true },
@@ -3907,7 +4178,16 @@ B.editDoc = (kind, rec, after = () => {}) => {
     o.lines = readLines();
     if (kind === 'quote') { const kd = U.$('#f_km', el)?.dataset.src; if (kd) o.kmSrc = kd === 'typed' ? 'typed' : 'osm'; if (o.kmSrc === 'typed') delete o.mins; }
     if (!o.lines.length) { U.shake(box); U.toast('Add at least one line with an amount'); return; }
-    if (isNew) o.no = kind === 'quote' ? B.pad(B.next('quote'), 6) : 'INV-' + B.next('invoice');
+    const coll = kind === 'quote' ? 'quotes' : 'invoices', typed = String(o.no || '').trim().replace(/\s+/g, ' ');
+    if (typed.length > 30 || /[<>"]/.test(typed)) { U.shake(U.$('#f_no', el).closest('.f')); U.toast('Use letters, numbers and dashes for the number'); return; }
+    if (typed && B.D[coll].some(x => x.id !== r.id && String(x.no).toLowerCase() === typed.toLowerCase())) { U.shake(U.$('#f_no', el).closest('.f')); U.toast(`${typed} is already used. Choose another number.`); return; }
+    if (typed) {
+      o.no = typed;
+      // a typed number further on moves the counter, so the next automatic number follows it
+      const ck = kind === 'quote' ? 'quote' : 'invoice', d = +(typed.match(/(\d+)\s*$/)?.[1] || 0);
+      if (d > (B.D.counters[ck] || 0) && d < (B.D.counters[ck] || 0) + 100000) B.D.counters[ck] = d;
+    } else o.no = isNew ? (kind === 'quote' ? B.pad(B.next('quote'), 6) : 'INV-' + B.next('invoice')) : r.no;
+    if (!isNew && o.no !== r.no) B.log(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${r.no} renumbered to ${o.no}`);
     B.put(kind === 'quote' ? 'quotes' : 'invoices', o);
     B.log(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${o.no} ${isNew ? 'created' : 'changed'}`);
     sh.close(); after(); U.toast(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${o.no} saved`);
@@ -3916,7 +4196,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
   sum();
   if (kind === 'quote') B.roads.attach(el, { onFound: rt => { r.mins = rt.mins; r.kmSrc = rt.src === 'typed' ? 'typed' : 'osm'; const sk = U.$('#f_showKm', el); if (sk && !r.id) sk.checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); } });
   // the finished quotation or invoice, beside the form
-  const peekNo = () => r.no || (kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1));
+  const peekNo = () => (U.$('#f_no', el)?.value || '').trim() || r.no || (kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1));
   U.live(sh, () => { const o = U.peek(el, kind === 'quote' ? [...fields, { k: 'terms', t: 'area' }] : fields, r); o.lines = readLines(); if (!o.lines.length) o.lines = [{ desc: 'Your first line shows here', qty: 1, price: 0 }]; o.no = peekNo(); if (o.vat === undefined) o.vat = false; return B.doc(kind, o); });
 };
 
@@ -4165,9 +4445,19 @@ B.showDoc = (title, html) => {
   return sh;
 };
 const viewFile = (f, title) => {
+  if (f?.sb) {
+    const sh = U.sheet({ title, wide: true, body: `<p class="muted vf-st">Getting ${E(f.name || 'the file')}…</p>`, foot: `<span class="sp"></span><button class="btn dark dlf" disabled>${B.ic('copy')}Download</button>` });
+    B.supa.download(f.sb).then(blob => {
+      if (!sh.el.isConnected) return;
+      const url = URL.createObjectURL(blob), img = /^image\/(jpeg|png|webp|gif)$/.test(f.type || ''), st = U.$('.vf-st', sh.el);
+      if (img) st.outerHTML = `<img src="${E(url)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">`; else st.textContent = `${f.name} is ready. Download it to open it.`;
+      const b = U.$('.dlf', sh.el); b.disabled = false; b.onclick = () => B.saveFile(f.name || 'file', blob);
+    }).catch(e => { const st = U.$('.vf-st', sh.el); if (st) st.textContent = e.message; });
+    return sh;
+  }
   const src = B.fileSrc(f); if (!src) return U.toast(f?.missing ? 'This file was added on another device and is not shared yet.' : 'No file');
-  const isImg = f.type.startsWith('image/');
-  const sh = U.sheet({ title, wide: true, body: isImg ? `<img src="${E(src)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">` : `<p>This is a PDF (${E(f.name)}). Download it to open it.</p>`, foot: `<span class="sp"></span><button class="btn dark dlf">${B.ic('copy')}Download</button>` });
+  const isImg = /^image\/(jpeg|png|webp|gif)$/.test(f.type || '');
+  const sh = U.sheet({ title, wide: true, body: isImg ? `<img src="${E(src)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">` : `<p>${/pdf/.test(f.type || '') ? 'This is a PDF' : 'This is a file'} (${E(f.name)}). Download it to open it.</p>`, foot: `<span class="sp"></span><button class="btn dark dlf">${B.ic('copy')}Download</button>` });
   U.$('.dlf', sh.el).onclick = async () => { if (!f.data) { try { B.saveFile(f.name, await (await fetch(src)).blob()); } catch { U.toast('Connect to the internet to download this file.'); } return; } const [h, b] = f.data.split(','), bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); B.saveFile(f.name, new Blob([u], { type: h.slice(5).split(';')[0] })); };
   return sh;
 };
@@ -4643,7 +4933,7 @@ let stage = 'Open';
 const FIELDS = [
   { k: 'title', l: 'Tender', req: true, wide: true }, { k: 'ref', l: 'Reference number', req: true }, { k: 'entity', l: 'Buyer', req: true },
   { k: 'cat', l: 'Category' }, { k: 'status', l: 'Stage', t: 'sel', o: STAGES }, { k: 'clarify', l: 'Questions close', t: 'date' }, { k: 'site', l: 'Site visit', t: 'date' },
-  { k: 'closing', l: 'Closing date', t: 'date', req: true }, { k: 'security', l: 'Bid security (K)', t: 'num' },   { k: 'owner', l: 'Person in charge', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }
+  { k: 'closing', l: 'Closing date', t: 'date', req: true }, { k: 'security', l: 'Bid security (K)', t: 'num' },   { k: 'owner', l: 'Person in charge', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }, { k: 'files', l: 'Tender documents', t: 'files', wide: true, hint: 'The tender document, bid forms, price schedule, certificates. Photos, PDFs, Word or Excel, up to 10 MB each.' }
 ];
 const val = t => B.round((t.items || []).reduce((s, i) => s + B.n(i.qty) * B.n(i.price), 0));
 const cost = t => B.round((t.items || []).reduce((s, i) => s + B.n(i.qty) * B.n(i.cost), 0));
@@ -4673,10 +4963,12 @@ const open = (id, again, tab = 'over') => {
   const t = B.get('tenders', id), money = B.sees('money'), r = ready(t), d = B.daysTo(t.closing);
   const over = `${U.dl([['Buyer', E(t.entity)], ['Reference', E(t.ref)], ['Category', E(t.cat || '')], ['Stage', U.pill(t.status, kind(t.status))], ['Closing', `${B.d(t.closing)} ${d >= 0 && ['Found', 'Preparing'].includes(t.status) ? `<b>(${d} days left)</b>` : ''}`], ['Questions close', B.d(t.clarify)], ['Site visit', t.site ? B.d(t.site) : 'None'], ['Bid security', t.security ? B.money(t.security) : 'Not needed'], ['Bid value', B.money(val(t))], ['Papers ready', `${r.filter(x => x.ok).length} of ${r.length}`], ['In charge', E(B.name('staff', t.owner))]])}
     <h3 style="margin:18px 0 10px">Bid progress</h3>${trackBar(t, true)}${t.notes ? `<p class="note">${E(t.notes)}</p>` : ''}`;
-  const body = { over, items: itemsTab(t, money), papers: papersTab(t), diary: diaryTab(t) }[tab];
-  const sh = U.sheet({ title: t.title, wide: true, body: U.tabs([['over', 'Overview'], ['items', 'What we supply'], ['papers', 'Papers'], ['diary', 'Diary']], tab) + body,
+  const filesTab = `<p class="muted" style="margin-top:0">The tender document, bid forms, price schedules and anything else for this bid. Photos, PDFs, Word or Excel files, up to 10 MB each. They are kept on the server, so attach them while online.</p><div data-att>${U.attach(t.files || [])}<input type="hidden" class="tf" value="${E(JSON.stringify(t.files || []))}"><span class="msg" aria-live="polite" style="color:var(--bad)"></span></div>`;
+  const body = { over, items: itemsTab(t, money), papers: papersTab(t), files: filesTab, diary: diaryTab(t) }[tab];
+  const sh = U.sheet({ title: t.title, wide: true, body: U.tabs([['over', 'Overview'], ['items', 'What we supply'], ['papers', 'Papers'], ['files', `Files${(t.files || []).length ? ' (' + t.files.length + ')' : ''}`], ['diary', 'Diary']], tab) + body,
     foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn mv">Change stage</button>${(t.items || []).length && B.can('quotes') ? `<button class="btn bq">${B.ic('quote')}Price list</button>` : ''}${t.status === 'Won' ? `<button class="btn pri po">${B.ic('cart')}Order the items</button>` : ''}` });
   const re = k => { sh.close(); open(id, again, k); };
+  U.$('.tf', sh.el)?.addEventListener('change', e => { let fl = []; try { fl = JSON.parse(e.target.value || '[]'); } catch {} const n = (t.files || []).length; t.files = fl; B.put('tenders', t); B.log(`Tender ${t.ref}: ${fl.length > n ? 'file added' : 'file removed'}`); const tb = U.$('[data-tab="files"]', sh.el); if (tb) tb.textContent = `Files${fl.length ? ' (' + fl.length + ')' : ''}`; });
   U.bindTabs(sh.el, k => re(k));
   U.$('.ed', sh.el).onclick = () => { sh.close(); U.edit({ title: t.title, fields: FIELDS, rec: t, coll: 'tenders', wide: true, onSave: again }); };
   U.$('.mv', sh.el).onclick = e => U.menu(e.currentTarget, STAGES.filter(s => s !== t.status).map(s => ({ label: s, icon: 'arrow', fn: () => { t.status = s; (t.log = t.log || []).push({ date: B.today(), text: `Moved to ${s.toLowerCase()}` }); B.save(); B.log(`Tender ${t.ref} moved to ${s.toLowerCase()}`); again(); re(tab); if (s === 'Won') U.confetti(U.$('.mv', document)); } })));
@@ -4859,7 +5151,7 @@ const U = B.ui, E = B.esc, C = B.calc;
 const CATS = ['Fuel', 'Repairs', 'Tyres', 'Parts', 'Hired trucks', 'Loan repayments', 'Salaries', 'Statutory payments', 'Rent', 'Utilities & internet', 'Insurance', 'Tracking', 'Project materials', 'Freight & clearing', 'Office', 'Travel', 'Bank charges', 'Other'];
 const DIVS = ['Admin', 'Logistics', 'Supply', 'Projects'];
 const XF = () => [{ k: 'date', l: 'Date', t: 'date', req: true }, { k: 'amount', l: 'Amount (K)', t: 'num', req: true }, { k: 'payee', l: 'Paid to', req: true }, { k: 'cat', l: 'What for', t: 'sel', o: CATS },
-  { k: 'division', l: 'Division', t: 'sel', o: DIVS }, { k: 'project', l: 'Project', t: 'sel', o: U.refOpts('projects') }, { k: 'receipt', l: 'Receipt number', hint: 'Leave empty only if there is no receipt. It will be flagged.' }, { k: 'method', l: 'Paid from', t: 'sel', o: ['Bank', 'Cash', 'Mobile money'] }, { k: 'vatIn', l: 'The amount includes VAT, with a tax invoice', t: 'check' }, { k: 'rphoto', l: 'Photo of the receipt', t: 'photo', wide: true, max: 1400 }, { k: 'note', l: 'Note', wide: true }];
+  { k: 'division', l: 'Division', t: 'sel', o: DIVS }, { k: 'project', l: 'Project', t: 'sel', o: U.refOpts('projects') }, { k: 'receipt', l: 'Receipt number', hint: 'Leave empty only if there is no receipt. It will be flagged.' }, { k: 'method', l: 'Paid from', t: 'sel', o: ['Bank', 'Cash', 'Mobile money'] }, { k: 'vatIn', l: 'The amount includes VAT, with a tax invoice', t: 'check' }, { k: 'rphoto', l: 'Photo of the receipt', t: 'photo', wide: true, max: 1400 }, { k: 'files', l: 'Other files (invoice, quotation, proof of payment)', t: 'files', wide: true }, { k: 'note', l: 'Note', wide: true }];
 B.expenseSheet = (preset = {}, after = () => {}) => U.edit({ title: preset.id ? 'Expense' : 'New expense', fields: XF(), rec: { date: B.today(), division: 'Admin', cat: 'Office', ...preset }, coll: 'expenses', onSave: o => { if (o) B.log(`Expense ${B.money(o.amount)} to ${o.payee}`); after(); } });
 
 let xm = '';
@@ -4867,13 +5159,13 @@ B.views.expenses = (root, arg) => {
   const again = () => B.views.expenses(root), months = C.months(6); xm = xm || months.at(-1);
   const list = B.D.expenses.filter(e => B.month(e.date) === xm).sort((a, b) => b.date.localeCompare(a.date)), total = list.reduce((s, e) => s + B.n(e.amount), 0);
   const prev = C.spend(months[months.indexOf(xm) - 1] || ''), byCat = {}; list.forEach(e => (byCat[e.cat] = (byCat[e.cat] || 0) + B.n(e.amount)));
-  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), top = cats[0]?.[1] || 1, noRc = list.filter(e => !e.receipt && !e.rphoto).length;
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), top = cats[0]?.[1] || 1, noRc = list.filter(e => !e.receipt && !e.rphoto && !e.files?.length).length;
   root.innerHTML = U.band({ title: 'Expenses', sub: 'Every kwacha that leaves Bandachi, with what it was for and its receipt. Missing receipts and odd amounts show up in Checks.', acts: `<button class="btn white add">${B.ic('plus')}New expense</button>`,
     figs: [{ l: `Spent in ${B.monthName(xm).replace(/ \d+$/, '')}`, v: B.kshort(total) }, { l: 'Last month', v: prev ? B.kshort(prev) : '—', s: prev ? `${total > prev ? 'up' : 'down'} ${Math.abs(Math.round((total / prev - 1) * 100))}%` : '' }, { l: 'No receipt', v: String(noRc), hot: noRc > 0 }] }) + `
   <div class="content"><div class="card"><div class="tools"><div class="chips">${months.map(m => `<button class="chip ${m === xm ? 'on' : ''}" data-m="${m}">${B.monthName(m)}</button>`).join('')}</div></div>
   <div class="grid2" style="margin:0"><div><h3>By what it was for</h3>${cats.map(([c, v]) => `<div class="cat-row"><span>${E(c)}</span><b>${B.money(v, 0)}</b><div class="bar"><i style="width:${Math.round(v / top * 100)}%"></i></div></div>`).join('') || '<p class="muted">Nothing spent this month.</p>'}</div>
   <div><h3>By division</h3>${DIVS.map(d => { const v = list.filter(e => e.division === d).reduce((s, e) => s + B.n(e.amount), 0); return `<div class="cat-row"><span>${d}</span><b>${B.money(v, 0)}</b><div class="bar"><i style="width:${total ? Math.round(v / total * 100) : 0}%"></i></div></div>`; }).join('')}</div></div></div>
-  <div class="card"><div class="tools">${U.searchBox('xq', '', 'Search expenses')}</div>${U.table([{ l: 'Date', v: e => B.d(e.date) }, { l: 'Paid to', v: e => `<b>${E(e.payee)}</b><span class="sub">${E(e.cat)} · ${E(e.division)}${e.note ? ' · ' + E(e.note) : ''}</span>` }, { l: 'Receipt', v: e => `${e.rphoto ? U.thumb(e.rphoto, 'Receipt', 'rc') : ''}${e.receipt ? E(e.receipt) : e.rphoto ? 'Photo' : U.pill('Missing', 'warn')}` }, { l: 'Amount', r: 1, v: e => `<b>${B.money(e.amount)}</b>` }], list, 'Nothing spent this month.')}</div></div>`;
+  <div class="card"><div class="tools">${U.searchBox('xq', '', 'Search expenses')}</div>${U.table([{ l: 'Date', v: e => B.d(e.date) }, { l: 'Paid to', v: e => `<b>${E(e.payee)}</b><span class="sub">${E(e.cat)} · ${E(e.division)}${e.note ? ' · ' + E(e.note) : ''}</span>` }, { l: 'Receipt', v: e => `${e.rphoto ? U.thumb(e.rphoto, 'Receipt', 'rc') : ''}${e.receipt ? E(e.receipt) : e.rphoto ? 'Photo' : e.files?.length ? 'Files' : U.pill('Missing', 'warn')}${e.files?.length ? `<span class="sub">${e.files.length} ${e.files.length === 1 ? 'file' : 'files'}</span>` : ''}` }, { l: 'Amount', r: 1, v: e => `<b>${B.money(e.amount)}</b>` }], list, 'Nothing spent this month.')}</div></div>`;
   U.$$('[data-m]', root).forEach(b => (b.onclick = () => { xm = b.dataset.m; again(); }));
   U.bindSearch(root, 'xq', v => U.filterRows(root, v));
   U.rowClicks(root, id => B.expenseSheet(B.get('expenses', id), again));
@@ -4957,7 +5249,7 @@ B.views.settings = (root, arg) => {
   let body = '';
   if (tab === 'access') body = B.pinReset.panel() + access();
   if (tab === 'org') body = B.orgUI.html();
-  if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>`;
+  if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>` + B.approve.sigPanel();
   if (tab === 'money') body = U.form(MONEY, S()) + `<h3>PAYE bands (monthly)</h3><p class="muted">2026 bands from ZRA. Update them when the 2027 budget changes them.</p><div class="form">${S().paye.map(([top, rate], i) => `<div class="f"><label>Up to (K)</label><input class="pt" data-i="${i}" value="${top == null || top === Infinity ? '' : top}" placeholder="No limit"></div><div class="f"><label>Rate (%)</label><input class="pr" data-i="${i}" value="${rate}"></div>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'hours') body = U.form(HOURS, S()) + `<h3>Work days</h3><div class="chips">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => `<button class="chip wd ${S().workDays.includes(i) ? 'on' : ''}" data-d="${i}">${d}</button>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'sync') body = B.syncUI.settings();
@@ -4967,6 +5259,7 @@ B.views.settings = (root, arg) => {
   B.pinReset.bindPanel(root, again);
   if (tab === 'sync') B.syncUI.bindSettings(root, again);
   if (tab === 'org') B.orgUI.bind(root, again);
+  if (tab === 'company') B.approve.bindSigPanel(root, again);
   const fields = { company: COMPANY, money: MONEY, hours: HOURS }[tab];
   U.$$('.wd', root).forEach(b => (b.onclick = () => b.classList.toggle('on')));
   U.$('.svf', root)?.addEventListener('click', () => {
@@ -5535,34 +5828,44 @@ const U = B.ui, E = B.esc, X = B.x, L = B.logi;
 const CATS = ['Fuel', 'Meals', 'Transport', 'Airtime', 'Office', 'Repairs', 'Border and permits', 'Other'];
 let tab = 'claims';
 
-const newClaim = again => {
-  let slip = null;
-  const sh = U.sheet({ title: 'Claim money back', body: `<div class="form"><div class="f"><label for="cm_a">Amount (K) *</label><input id="cm_a" inputmode="decimal"></div><div class="f"><label for="cm_c">Type</label><select id="cm_c">${CATS.map(c => `<option>${c}</option>`).join('')}</select></div>
-    <div class="f wide"><label for="cm_w">What it was for *</label><input id="cm_w" placeholder="e.g. Fuel for the site visit to Chingola"></div><div class="f"><label for="cm_d">Date spent</label><input id="cm_d" type="date" value="${B.today()}"></div>
-    <div class="f"><label>Slip or receipt</label><label class="btn ghost up">${B.ic('doc')}<span>Add a photo</span><input type="file" accept="image/*,application/pdf" hidden></label></div></div>`,
-    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">Send claim</button>` });
-  U.$('.up input', sh.el).onchange = async e => { try { slip = await L.readFile(e.target.files[0]); U.$('.up span', sh.el).textContent = slip.name; } catch (err) { U.toast(err.message); } };
+const filesOf = c => (Array.isArray(c.files) && c.files.length ? c.files : c.slip ? [c.slip] : []);
+// a new claim, or changing one that is still waiting (the person who made it, or the admin)
+const claimSheet = (again, c = null) => {
+  const r = c || { date: B.today(), cat: CATS[0] }, files = filesOf(r);
+  const sh = U.sheet({ title: c ? `Change ${c.no}` : 'Claim money back', body: `<div class="form"><div class="f"><label for="cm_a">Amount (K) *</label><input id="cm_a" inputmode="decimal" value="${E(r.amount ?? '')}"></div><div class="f"><label for="cm_c">Type</label><select id="cm_c">${CATS.map(x => `<option ${x === r.cat ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="f wide"><label for="cm_w">What it was for *</label><input id="cm_w" value="${E(r.what || '')}" placeholder="e.g. Fuel for the site visit to Chingola"></div><div class="f"><label for="cm_d">Date spent *</label><input id="cm_d" type="date" value="${E(r.date || B.today())}" max="${B.today()}"></div>
+    <div class="f wide ffiles" data-k="files"><label>Slips, receipts and other files</label>${U.attach(files)}<input type="hidden" id="cm_f" value="${E(JSON.stringify(files))}"><span class="msg" aria-live="polite"></span></div></div>`,
+    foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sv">${c ? 'Save' : 'Send claim'}</button>` });
   U.$('.cancel', sh.el).onclick = sh.close;
   U.$('.sv', sh.el).onclick = () => {
-    const amount = B.n(U.$('#cm_a', sh.el).value), what = U.$('#cm_w', sh.el).value.trim();
+    const amount = B.n(U.$('#cm_a', sh.el).value), what = U.$('#cm_w', sh.el).value.trim(), date = U.$('#cm_d', sh.el).value;
     if (!(amount > 0)) return U.shake(U.$('#cm_a', sh.el).closest('.f')); if (!what) return U.shake(U.$('#cm_w', sh.el).closest('.f'));
-    const c = B.put('claims', { no: 'CL-' + B.pad(B.next('claim'), 4), date: U.$('#cm_d', sh.el).value || B.today(), by: B.session, amount, cat: U.$('#cm_c', sh.el).value, what, slip, status: 'Waiting' });
-    B.log(`Claim ${c.no} sent for ${B.money(amount)}`); sh.close(); again(); U.success('Claim sent', 'The admin gets it to approve. You can see where it is here.');
+    if (!date || date > B.today()) return U.shake(U.$('#cm_d', sh.el).closest('.f'));
+    let fl = []; try { fl = JSON.parse(U.$('#cm_f', sh.el).value || '[]'); } catch {}
+    if (c) {
+      Object.assign(c, { amount, what, date, cat: U.$('#cm_c', sh.el).value, files: fl, slip: fl[0] || null });
+      B.put('claims', c); B.log(`Claim ${c.no} changed`); sh.close(); again(); U.toast('Claim saved');
+      return;
+    }
+    const n = B.put('claims', { no: 'CL-' + B.pad(B.next('claim'), 4), date, by: B.session, amount, cat: U.$('#cm_c', sh.el).value, what, files: fl, slip: fl[0] || null, status: 'Waiting' });
+    B.log(`Claim ${n.no} sent for ${B.money(amount)}`); sh.close(); again(); U.success('Claim sent', 'The admin gets it to approve. You can change it until it is approved.');
   };
 };
+const newClaim = again => claimSheet(again);
 
 const openClaim = (id, again) => {
   const c = B.get('claims', id); if (!c) return; const admin = B.isAdmin(), payer = B.can('expenses') && (B.sees('finance') || admin);
-  const sh = U.sheet({ title: `${c.no} · ${B.money(c.amount)}`, body: `${U.dl([['From', E(B.name('users', c.by))], ['For', E(c.what)], ['Type', E(c.cat)], ['Spent on', B.d(c.date)], ['Where it is', U.pill(c.status, c.status === 'Paid' ? 'ok' : c.status === 'Approved' ? 'blue' : c.status === 'Turned down' ? 'bad' : 'warn')], c.why && ['Reason', E(c.why)], c.paidOn && ['Paid', `${B.d(c.paidOn)} · ${E(c.how || '')}`]])}${c.slip ? `<button class="btn ghost sl" style="margin-top:12px">${B.ic('doc')}See the slip</button>` : '<p class="muted">No slip added.</p>'}`,
-    foot: `<span class="sp"></span>${admin && c.status === 'Waiting' ? `<button class="btn ghost no">Turn down</button><button class="btn pri ok">${B.ic('check')}Approve</button>` : ''}${payer && c.status === 'Approved' ? `<button class="btn ghost pb">Paid by bank</button><button class="btn pri pc">${B.ic('cash')}Pay from petty cash</button>` : ''}` });
-  U.$('.sl', sh.el)?.addEventListener('click', () => B.viewFile(c.slip, `Slip for ${c.no}`));
+  const sh = U.sheet({ title: `${c.no} · ${B.money(c.amount)}`, body: `${U.dl([['From', E(B.name('users', c.by))], ['For', E(c.what)], ['Type', E(c.cat)], ['Spent on', B.d(c.date)], ['Where it is', U.pill(c.status, c.status === 'Paid' ? 'ok' : c.status === 'Approved' ? 'blue' : c.status === 'Turned down' ? 'bad' : 'warn')], c.why && ['Reason', E(c.why)], c.paidOn && ['Paid', `${B.d(c.paidOn)} · ${E(c.how || '')}`]])}${filesOf(c).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${filesOf(c).map((f, i) => `<button class="btn ghost sl" data-i="${i}">${B.ic('doc')}${E(f.name || 'Slip')}</button>`).join('')}</div>` : '<p class="muted">No slip added.</p>'}`,
+    foot: `${(c.status === 'Waiting' && (c.by === B.session || admin)) ? `<button class="btn ghost ed">${B.ic('edit')}Change</button>` : ''}<span class="sp"></span>${admin && c.status === 'Waiting' ? `<button class="btn ghost no">Turn down</button><button class="btn pri ok">${B.ic('check')}Approve</button>` : ''}${payer && c.status === 'Approved' ? `<button class="btn ghost pb">Paid by bank</button><button class="btn pri pc">${B.ic('cash')}Pay from petty cash</button>` : ''}` });
+  U.$$('.sl', sh.el).forEach(b => b.addEventListener('click', () => B.viewFile(filesOf(c)[+b.dataset.i], `${filesOf(c)[+b.dataset.i]?.name || 'Slip'} · ${c.no}`)));
+  U.$('.ed', sh.el)?.addEventListener('click', () => { sh.close(); claimSheet(again, c); });
   U.$('.ok', sh.el)?.addEventListener('click', () => { c.status = 'Approved'; c.okBy = B.session; c.okOn = B.today(); B.save(); B.log(`Claim ${c.no} approved`); sh.close(); again(); U.toast('Approved. The accountant can pay it now.'); });
   U.$('.no', sh.el)?.addEventListener('click', async () => { const v = await U.dialog({ title: `Turn down ${c.no}?`, ok: 'Turn down', danger: true, html: '<div class="form"><div class="f wide"><label for="cw">Why (they will see this)</label><input id="cw"></div></div>' }); if (!v) return; c.status = 'Turned down'; c.why = v.cw; B.save(); B.log(`Claim ${c.no} turned down`); sh.close(); again(); });
   const pay = how => {
     if (how === 'Petty cash' && X.pettyBal() < B.n(c.amount)) return U.toast(`Petty cash has only ${B.money(X.pettyBal())}. Top it up first.`);
     c.status = 'Paid'; c.paidOn = B.today(); c.how = how;
     if (how === 'Petty cash') B.put('petty', { date: B.today(), kind: 'out', amount: B.n(c.amount), what: `Claim ${c.no} · ${c.what}`, claim: c.id });
-    B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: c.slip ? `Slip with claim ${c.no}` : '', claim: c.id });
+    B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: filesOf(c).length ? `Slip with claim ${c.no}` : '', files: filesOf(c), claim: c.id });
     B.log(`Claim ${c.no} paid, ${how.toLowerCase()}`); const btn = U.$('.pc', sh.el) || U.$('.pb', sh.el); U.confetti(btn); setTimeout(() => { sh.close(); again(); }, 300);
   };
   U.$('.pc', sh.el)?.addEventListener('click', () => pay('Petty cash'));
@@ -6171,7 +6474,7 @@ const atobSafe = k => { try { return atob(k.split('.')[1].replace(/-/g, '+').rep
 const U = B.ui, E = B.esc;
 // sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
-  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['clockin', 'Check in and out', 'id', '*', 'Check in'], ['checks', 'Checks', 'flag', '*']]],
+  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['clockin', 'Check in and out', 'id', '*', 'Check in'], ['checks', 'Checks', 'flag', '*'], ['approvals', 'Approvals', 'check', 'admin']]],
   ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', 'compliance', 'Papers']]],
@@ -6184,7 +6487,7 @@ const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }
 B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : B.can(m) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };

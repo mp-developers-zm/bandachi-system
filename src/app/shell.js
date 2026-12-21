@@ -4,7 +4,7 @@
 const U = B.ui, E = B.esc;
 // sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
-  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['clockin', 'Check in and out', 'id', '*', 'Check in'], ['checks', 'Checks', 'flag', '*']]],
+  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['clockin', 'Check in and out', 'id', '*', 'Check in'], ['checks', 'Checks', 'flag', '*'], ['approvals', 'Approvals', 'check', 'admin']]],
   ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', 'compliance', 'Papers']]],
@@ -17,7 +17,7 @@ const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }
 B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : B.can(m) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };

@@ -25,6 +25,7 @@ core/extras
 core/extras2
 core/books
 core/doc
+core/approve
 views/dashboard
 views/checks
 views/clients

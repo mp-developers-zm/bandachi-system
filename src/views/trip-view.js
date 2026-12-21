@@ -11,9 +11,19 @@ B.showDoc = (title, html) => {
   return sh;
 };
 const viewFile = (f, title) => {
+  if (f?.sb) {
+    const sh = U.sheet({ title, wide: true, body: `<p class="muted vf-st">Getting ${E(f.name || 'the file')}…</p>`, foot: `<span class="sp"></span><button class="btn dark dlf" disabled>${B.ic('copy')}Download</button>` });
+    B.supa.download(f.sb).then(blob => {
+      if (!sh.el.isConnected) return;
+      const url = URL.createObjectURL(blob), img = /^image\/(jpeg|png|webp|gif)$/.test(f.type || ''), st = U.$('.vf-st', sh.el);
+      if (img) st.outerHTML = `<img src="${E(url)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">`; else st.textContent = `${f.name} is ready. Download it to open it.`;
+      const b = U.$('.dlf', sh.el); b.disabled = false; b.onclick = () => B.saveFile(f.name || 'file', blob);
+    }).catch(e => { const st = U.$('.vf-st', sh.el); if (st) st.textContent = e.message; });
+    return sh;
+  }
   const src = B.fileSrc(f); if (!src) return U.toast(f?.missing ? 'This file was added on another device and is not shared yet.' : 'No file');
-  const isImg = f.type.startsWith('image/');
-  const sh = U.sheet({ title, wide: true, body: isImg ? `<img src="${E(src)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">` : `<p>This is a PDF (${E(f.name)}). Download it to open it.</p>`, foot: `<span class="sp"></span><button class="btn dark dlf">${B.ic('copy')}Download</button>` });
+  const isImg = /^image\/(jpeg|png|webp|gif)$/.test(f.type || '');
+  const sh = U.sheet({ title, wide: true, body: isImg ? `<img src="${E(src)}" alt="${E(title)}" style="max-width:100%;border-radius:14px">` : `<p>${/pdf/.test(f.type || '') ? 'This is a PDF' : 'This is a file'} (${E(f.name)}). Download it to open it.</p>`, foot: `<span class="sp"></span><button class="btn dark dlf">${B.ic('copy')}Download</button>` });
   U.$('.dlf', sh.el).onclick = async () => { if (!f.data) { try { B.saveFile(f.name, await (await fetch(src)).blob()); } catch { U.toast('Connect to the internet to download this file.'); } return; } const [h, b] = f.data.split(','), bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); B.saveFile(f.name, new Blob([u], { type: h.slice(5).split(';')[0] })); };
   return sh;
 };

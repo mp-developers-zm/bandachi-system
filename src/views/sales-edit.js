@@ -15,6 +15,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     : { date: B.today(), due: B.addDays(B.today(), s.payDays), vat: s.vatDefault, division: 'Logistics', lines: [{}], ...r });
   const fields = [
     { t: 'h', l: 'Client and dates' },
+    { k: 'no', l: kind === 'quote' ? 'Quotation number' : 'Invoice number', ph: kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1), hint: r.id ? 'Change it only if it must match a number already given out.' : 'Leave it to get the next number, or type the number you need.' },
     { k: 'client', l: 'Client', t: 'sel', o: U.refOpts('clients'), req: true },
     { k: 'division', l: 'Part of the business', t: 'sel', o: ['Logistics', 'Supply', 'Projects'] },
     { k: 'date', l: 'Date', t: 'date', req: true },
@@ -56,7 +57,16 @@ B.editDoc = (kind, rec, after = () => {}) => {
     o.lines = readLines();
     if (kind === 'quote') { const kd = U.$('#f_km', el)?.dataset.src; if (kd) o.kmSrc = kd === 'typed' ? 'typed' : 'osm'; if (o.kmSrc === 'typed') delete o.mins; }
     if (!o.lines.length) { U.shake(box); U.toast('Add at least one line with an amount'); return; }
-    if (isNew) o.no = kind === 'quote' ? B.pad(B.next('quote'), 6) : 'INV-' + B.next('invoice');
+    const coll = kind === 'quote' ? 'quotes' : 'invoices', typed = String(o.no || '').trim().replace(/\s+/g, ' ');
+    if (typed.length > 30 || /[<>"]/.test(typed)) { U.shake(U.$('#f_no', el).closest('.f')); U.toast('Use letters, numbers and dashes for the number'); return; }
+    if (typed && B.D[coll].some(x => x.id !== r.id && String(x.no).toLowerCase() === typed.toLowerCase())) { U.shake(U.$('#f_no', el).closest('.f')); U.toast(`${typed} is already used. Choose another number.`); return; }
+    if (typed) {
+      o.no = typed;
+      // a typed number further on moves the counter, so the next automatic number follows it
+      const ck = kind === 'quote' ? 'quote' : 'invoice', d = +(typed.match(/(\d+)\s*$/)?.[1] || 0);
+      if (d > (B.D.counters[ck] || 0) && d < (B.D.counters[ck] || 0) + 100000) B.D.counters[ck] = d;
+    } else o.no = isNew ? (kind === 'quote' ? B.pad(B.next('quote'), 6) : 'INV-' + B.next('invoice')) : r.no;
+    if (!isNew && o.no !== r.no) B.log(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${r.no} renumbered to ${o.no}`);
     B.put(kind === 'quote' ? 'quotes' : 'invoices', o);
     B.log(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${o.no} ${isNew ? 'created' : 'changed'}`);
     sh.close(); after(); U.toast(`${kind === 'quote' ? 'Quotation' : 'Invoice'} ${o.no} saved`);
@@ -65,7 +75,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
   sum();
   if (kind === 'quote') B.roads.attach(el, { onFound: rt => { r.mins = rt.mins; r.kmSrc = rt.src === 'typed' ? 'typed' : 'osm'; const sk = U.$('#f_showKm', el); if (sk && !r.id) sk.checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); } });
   // the finished quotation or invoice, beside the form
-  const peekNo = () => r.no || (kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1));
+  const peekNo = () => (U.$('#f_no', el)?.value || '').trim() || r.no || (kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1));
   U.live(sh, () => { const o = U.peek(el, kind === 'quote' ? [...fields, { k: 'terms', t: 'area' }] : fields, r); o.lines = readLines(); if (!o.lines.length) o.lines = [{ desc: 'Your first line shows here', qty: 1, price: 0 }]; o.no = peekNo(); if (o.vat === undefined) o.vat = false; return B.doc(kind, o); });
 };
 

@@ -25,7 +25,7 @@ B.month = s => String(s || '').slice(0, 7);
 B.monthName = m => { const [y, mo] = m.split('-').map(Number); return `${MONL[mo - 1]} ${y}`; };
 B.initials = s => String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets'];
+const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs'];
 B.COLLS = COLLS;
 let mem = null;
 // saving goes through the offline sync (core/sync): this device first, then the shared system when online

@@ -12,11 +12,19 @@ L.tel = p => 'tel:+' + L.digits(p);
 L.safeUrl = u => { try { const x = new URL(String(u || '')); return ['http:', 'https:'].includes(x.protocol) ? x.href : ''; } catch { return ''; } };
 
 // a file picked by the user, read as a data link (photos and PDFs only, 2 MB at most)
-L.readFile = file => new Promise((res, rej) => {
+const OFFICE = /\.(docx?|xlsx?|csv|txt)$/i;
+L.kind = f => /^image\//.test(f?.type || '') ? 'Photo' : /pdf/.test(f?.type || '') ? 'PDF' : /\.docx?$/i.test(f?.name || '') ? 'Word' : /\.(xlsx?|csv)$/i.test(f?.name || '') ? 'Excel' : 'File';
+L.readFile = (file, o = {}) => new Promise((res, rej) => {
   if (!file) return rej(new Error('No file'));
-  if (!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(file.type)) return rej(new Error('Use a photo (JPG, PNG) or a PDF.'));
+  const okType = /^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(file.type) || (o.any && OFFICE.test(file.name));
+  if (!okType) return rej(new Error(o.any ? 'Use a photo, a PDF, or a Word or Excel file.' : 'Use a photo (JPG, PNG) or a PDF.'));
+  if (o.any && B.supa?.canFiles?.()) {
+    if (file.size > 10 * 1024 * 1024) return rej(new Error('That file is over 10 MB. Compress it or split it.'));
+    return B.supa.upload(file).then(path => res({ name: file.name.slice(0, 80), type: file.type || 'application/octet-stream', size: file.size, sb: path, at: B.today() }), rej);
+  }
+  if (o.any && file.size > 300 * 1024) return rej(new Error('Connect to the internet to attach files over 300 KB.'));
   if (file.size > 2 * 1024 * 1024) return rej(new Error('That file is over 2 MB. Take a smaller photo or compress the PDF.'));
-  const fr = new FileReader(); fr.onload = () => res({ name: file.name.slice(0, 80), type: file.type, data: fr.result, at: B.today() }); fr.onerror = () => rej(new Error('Could not read the file.')); fr.readAsDataURL(file);
+  const fr = new FileReader(); fr.onload = () => res({ name: file.name.slice(0, 80), type: file.type || 'application/octet-stream', data: fr.result, at: B.today() }); fr.onerror = () => rej(new Error('Could not read the file.')); fr.readAsDataURL(file);
 });
 
 // spreadsheet download (cells starting with = + - @ are made safe for Excel)

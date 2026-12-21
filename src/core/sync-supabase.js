@@ -55,6 +55,22 @@ SB.signupStatus = () => SB.rpc('bandachi_signup_status');
 SB.signups = () => SB.rpc('bandachi_signups');
 SB.decide = (id, appUser, ok) => SB.rpc('bandachi_signup_decide', { p_id: id, p_app_user: appUser || null, p_ok: !!ok });
 const _out = SB.signOut; SB.signOut = () => { _out(); ls.set(LINK, null); };
+// attached files go to the private file store on the server (not inside the records), for linked people only
+const BUCKET = 'bandachi-files';
+SB.canFiles = () => !!(SB.config() && SB.session() && SB.linked() && navigator.onLine !== false);
+SB.upload = async file => {
+  const c = SB.config(), ext = (String(file.name).match(/\.([A-Za-z0-9]{1,5})$/)?.[1] || 'bin').toLowerCase();
+  const path = `${new Date().toISOString().slice(0, 7)}/${B.uid()}${B.uid()}.${ext}`;
+  const r = await fetch(`${c.url}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + await token(), 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false' }, body: file });
+  if (!r.ok) throw new Error(r.status === 413 ? 'That file is too big for the server.' : 'Could not upload the file. Check the internet and try again.');
+  return path;
+};
+SB.download = async path => {
+  if (!/^[0-9]{4}-[0-9]{2}\/[A-Za-z0-9]{8,80}\.[a-z0-9]{1,5}$/.test(path)) throw new Error('Bad file');
+  const c = SB.config(), r = await fetch(`${c.url}/storage/v1/object/authenticated/${BUCKET}/${path}`, { headers: { apikey: c.key, Authorization: 'Bearer ' + await token() } });
+  if (!r.ok) throw new Error('Could not get the file. Check the internet.');
+  return r.blob();
+};
 const token = async () => {
   let s = SB.session(); if (!s) throw Object.assign(new Error('This device is not signed in to the server'), { code: 'auth' });
   if (Date.now() > s.until) {

@@ -29,7 +29,7 @@ const totals = (doc, label = 'TOTAL DUE', amount) => {
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
 const terms = txt => `<div class="terms"><div class="lab">TERMS</div>${String(txt || '').split('\n').filter(Boolean).map(t => { const m = t.match(/^([^.]{2,24}\.)\s+(.+)$/); return `<p>${m ? `<b>${E(m[1])}</b> ${E(m[2])}` : E(t)}</p>`; }).join('')}</div>`;
-const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div>${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
+const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
 const accept = c => `<div class="accept"><div class="lab">ACCEPTED BY THE CLIENT</div><p>We accept this quotation and its terms${c.name ? ` for ${E(c.name)}` : ''}.</p><div class="sign"><div>NAME</div><div>SIGNATURE AND STAMP</div><div>DATE</div></div></div>`;
 const hd = (eyebrow, title, rows, big) => `<div class="hd"><div class="l">${eyebrow}</div><div class="nbox"><div><span>${rows[0][0]}</span><b>${E(rows[0][1])}</b></div>${rows.slice(1).map(([k, v]) => `<div><span>${k}</span><b>${E(v)}</b></div>`).join('')}</div></div>`;
 
@@ -142,7 +142,7 @@ B.doc = (kind, r) => {
     <p style="margin:26px 0 0;font-size:13.5px;line-height:1.55">${nl(r.to)}</p>
     <p style="margin:22px 0 0;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px">RE: ${E(String(r.subject || '').toUpperCase())}</p>
     <div style="margin-top:16px;font-size:13.5px;line-height:1.65">${String(r.body || '').split(/\n\n+/).map(p => `<p style="margin:0 0 12px">${nl(p)}</p>`).join('')}</div>
-    <div style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
+    <div class="lsg" style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
     <div style="flex:1"></div>${foot()}</article>`;
   }
   return '';

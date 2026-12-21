@@ -7,7 +7,7 @@ let stage = 'Open';
 const FIELDS = [
   { k: 'title', l: 'Tender', req: true, wide: true }, { k: 'ref', l: 'Reference number', req: true }, { k: 'entity', l: 'Buyer', req: true },
   { k: 'cat', l: 'Category' }, { k: 'status', l: 'Stage', t: 'sel', o: STAGES }, { k: 'clarify', l: 'Questions close', t: 'date' }, { k: 'site', l: 'Site visit', t: 'date' },
-  { k: 'closing', l: 'Closing date', t: 'date', req: true }, { k: 'security', l: 'Bid security (K)', t: 'num' },   { k: 'owner', l: 'Person in charge', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }
+  { k: 'closing', l: 'Closing date', t: 'date', req: true }, { k: 'security', l: 'Bid security (K)', t: 'num' },   { k: 'owner', l: 'Person in charge', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }, { k: 'files', l: 'Tender documents', t: 'files', wide: true, hint: 'The tender document, bid forms, price schedule, certificates. Photos, PDFs, Word or Excel, up to 10 MB each.' }
 ];
 const val = t => B.round((t.items || []).reduce((s, i) => s + B.n(i.qty) * B.n(i.price), 0));
 const cost = t => B.round((t.items || []).reduce((s, i) => s + B.n(i.qty) * B.n(i.cost), 0));
@@ -37,10 +37,12 @@ const open = (id, again, tab = 'over') => {
   const t = B.get('tenders', id), money = B.sees('money'), r = ready(t), d = B.daysTo(t.closing);
   const over = `${U.dl([['Buyer', E(t.entity)], ['Reference', E(t.ref)], ['Category', E(t.cat || '')], ['Stage', U.pill(t.status, kind(t.status))], ['Closing', `${B.d(t.closing)} ${d >= 0 && ['Found', 'Preparing'].includes(t.status) ? `<b>(${d} days left)</b>` : ''}`], ['Questions close', B.d(t.clarify)], ['Site visit', t.site ? B.d(t.site) : 'None'], ['Bid security', t.security ? B.money(t.security) : 'Not needed'], ['Bid value', B.money(val(t))], ['Papers ready', `${r.filter(x => x.ok).length} of ${r.length}`], ['In charge', E(B.name('staff', t.owner))]])}
     <h3 style="margin:18px 0 10px">Bid progress</h3>${trackBar(t, true)}${t.notes ? `<p class="note">${E(t.notes)}</p>` : ''}`;
-  const body = { over, items: itemsTab(t, money), papers: papersTab(t), diary: diaryTab(t) }[tab];
-  const sh = U.sheet({ title: t.title, wide: true, body: U.tabs([['over', 'Overview'], ['items', 'What we supply'], ['papers', 'Papers'], ['diary', 'Diary']], tab) + body,
+  const filesTab = `<p class="muted" style="margin-top:0">The tender document, bid forms, price schedules and anything else for this bid. Photos, PDFs, Word or Excel files, up to 10 MB each. They are kept on the server, so attach them while online.</p><div data-att>${U.attach(t.files || [])}<input type="hidden" class="tf" value="${E(JSON.stringify(t.files || []))}"><span class="msg" aria-live="polite" style="color:var(--bad)"></span></div>`;
+  const body = { over, items: itemsTab(t, money), papers: papersTab(t), files: filesTab, diary: diaryTab(t) }[tab];
+  const sh = U.sheet({ title: t.title, wide: true, body: U.tabs([['over', 'Overview'], ['items', 'What we supply'], ['papers', 'Papers'], ['files', `Files${(t.files || []).length ? ' (' + t.files.length + ')' : ''}`], ['diary', 'Diary']], tab) + body,
     foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn mv">Change stage</button>${(t.items || []).length && B.can('quotes') ? `<button class="btn bq">${B.ic('quote')}Price list</button>` : ''}${t.status === 'Won' ? `<button class="btn pri po">${B.ic('cart')}Order the items</button>` : ''}` });
   const re = k => { sh.close(); open(id, again, k); };
+  U.$('.tf', sh.el)?.addEventListener('change', e => { let fl = []; try { fl = JSON.parse(e.target.value || '[]'); } catch {} const n = (t.files || []).length; t.files = fl; B.put('tenders', t); B.log(`Tender ${t.ref}: ${fl.length > n ? 'file added' : 'file removed'}`); const tb = U.$('[data-tab="files"]', sh.el); if (tb) tb.textContent = `Files${fl.length ? ' (' + fl.length + ')' : ''}`; });
   U.bindTabs(sh.el, k => re(k));
   U.$('.ed', sh.el).onclick = () => { sh.close(); U.edit({ title: t.title, fields: FIELDS, rec: t, coll: 'tenders', wide: true, onSave: again }); };
   U.$('.mv', sh.el).onclick = e => U.menu(e.currentTarget, STAGES.filter(s => s !== t.status).map(s => ({ label: s, icon: 'arrow', fn: () => { t.status = s; (t.log = t.log || []).push({ date: B.today(), text: `Moved to ${s.toLowerCase()}` }); B.save(); B.log(`Tender ${t.ref} moved to ${s.toLowerCase()}`); again(); re(tab); if (s === 'Won') U.confetti(U.$('.mv', document)); } })));

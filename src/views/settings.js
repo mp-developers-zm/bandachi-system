@@ -42,7 +42,7 @@ B.views.settings = (root, arg) => {
   let body = '';
   if (tab === 'access') body = B.pinReset.panel() + access();
   if (tab === 'org') body = B.orgUI.html();
-  if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>`;
+  if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>` + B.approve.sigPanel();
   if (tab === 'money') body = U.form(MONEY, S()) + `<h3>PAYE bands (monthly)</h3><p class="muted">2026 bands from ZRA. Update them when the 2027 budget changes them.</p><div class="form">${S().paye.map(([top, rate], i) => `<div class="f"><label>Up to (K)</label><input class="pt" data-i="${i}" value="${top == null || top === Infinity ? '' : top}" placeholder="No limit"></div><div class="f"><label>Rate (%)</label><input class="pr" data-i="${i}" value="${rate}"></div>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'hours') body = U.form(HOURS, S()) + `<h3>Work days</h3><div class="chips">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => `<button class="chip wd ${S().workDays.includes(i) ? 'on' : ''}" data-d="${i}">${d}</button>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
   if (tab === 'sync') body = B.syncUI.settings();
@@ -52,6 +52,7 @@ B.views.settings = (root, arg) => {
   B.pinReset.bindPanel(root, again);
   if (tab === 'sync') B.syncUI.bindSettings(root, again);
   if (tab === 'org') B.orgUI.bind(root, again);
+  if (tab === 'company') B.approve.bindSigPanel(root, again);
   const fields = { company: COMPANY, money: MONEY, hours: HOURS }[tab];
   U.$$('.wd', root).forEach(b => (b.onclick = () => b.classList.toggle('on')));
   U.$('.svf', root)?.addEventListener('click', () => {
