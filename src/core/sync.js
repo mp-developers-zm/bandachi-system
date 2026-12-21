@@ -146,6 +146,16 @@ S.apply = (recs, first = false) => {
   if (n) { renumber(); count(); persist(); emit('data', n); }
   return n;
 };
+// on a linked device, keep only what the server has or what is still waiting to go up: sample and practice
+// records left on the device from before (with names of people who did not write them) are taken away
+const prune = () => {
+  if (!S.backend) return 0;
+  let n = 0;
+  keysOf(B.D).forEach(([c, r], k) => { if (c === 'settings' || c === 'counters' || meta.vers[k] || outbox()[k]) return; setLocal(c, r.id, null); n++; });
+  if (n) { count(); persist(); emit('data', n); }
+  return n;
+};
+S.prune = prune;
 // first time this device meets a shared system that already has data: its untouched sample data steps aside
 const dropSamples = recs => {
   const live = recs.filter(x => !x.deleted);
@@ -185,9 +195,17 @@ const timeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTim
 const kick = (ms = 400) => { clearTimeout(againT); againT = setTimeout(() => S.flush(), ms); };
 S.useBackend = async be => {
   if (!be) return;
+  // a device linked for the first time takes the company's data from the server and throws away what was typed
+  // on it while it was not linked (sample and practice data), so none of that is mixed into the real records
+  if (!meta.backend && !Object.keys(meta.vers).length) {
+    meta.outbox = {}; meta.cursor = '';
+    B.COLLS.forEach(c => { if (Array.isArray(B.D[c])) B.D[c] = []; });
+    shadow = new Map(); keysOf(B.D).forEach(([c, r], k) => shadow.set(k, JSON.stringify(clean(c, r))));
+    B.save?.();
+  }
   if (meta.backend && meta.backend !== be.id) { meta.vers = {}; meta.cursor = ''; Object.values(outbox()).forEach(e => { e.baseVer = ''; e.base = null; }); seeding = true; shadow.forEach((j, k) => { if (!outbox()[k]) outbox()[k] = { k, c: split(k)[0], rec: j, base: null, baseVer: '', at: new Date().toISOString(), by: '', seq: 1, seed: true }; }); seeding = false; }
   meta.backend = be.id; S.backend = be; pulled = false; count(); setState();
-  be.subscribe?.(recs => { S.unreachable = false; S.apply(recs, !pulled); if (!pulled) pulled = true; S.lastSync = meta.lastSync = new Date().toISOString(); setState(); kick(); });
+  be.subscribe?.(recs => { S.unreachable = false; S.apply(recs, !pulled); if (!pulled) { pulled = true; prune(); } S.lastSync = meta.lastSync = new Date().toISOString(); setState(); kick(); });
   S.flush();
 };
 
@@ -196,7 +214,7 @@ S.flush = async () => {
   if (busy || !S.backend || navigator.onLine === false) { setState(); return; }
   busy = true; S.error = ''; setState();
   try {
-    if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; }
+    if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; prune(); }
     else if (S.backend.poll) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs); if (r.cursor) meta.cursor = r.cursor; }
     for (let round = 0; round < 40; round++) {
       const nowMs = Date.now(), batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs)).slice(0, 25);

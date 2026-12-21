@@ -1528,6 +1528,16 @@ S.apply = (recs, first = false) => {
   if (n) { renumber(); count(); persist(); emit('data', n); }
   return n;
 };
+// on a linked device, keep only what the server has or what is still waiting to go up: sample and practice
+// records left on the device from before (with names of people who did not write them) are taken away
+const prune = () => {
+  if (!S.backend) return 0;
+  let n = 0;
+  keysOf(B.D).forEach(([c, r], k) => { if (c === 'settings' || c === 'counters' || meta.vers[k] || outbox()[k]) return; setLocal(c, r.id, null); n++; });
+  if (n) { count(); persist(); emit('data', n); }
+  return n;
+};
+S.prune = prune;
 // first time this device meets a shared system that already has data: its untouched sample data steps aside
 const dropSamples = recs => {
   const live = recs.filter(x => !x.deleted);
@@ -1567,9 +1577,17 @@ const timeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTim
 const kick = (ms = 400) => { clearTimeout(againT); againT = setTimeout(() => S.flush(), ms); };
 S.useBackend = async be => {
   if (!be) return;
+  // a device linked for the first time takes the company's data from the server and throws away what was typed
+  // on it while it was not linked (sample and practice data), so none of that is mixed into the real records
+  if (!meta.backend && !Object.keys(meta.vers).length) {
+    meta.outbox = {}; meta.cursor = '';
+    B.COLLS.forEach(c => { if (Array.isArray(B.D[c])) B.D[c] = []; });
+    shadow = new Map(); keysOf(B.D).forEach(([c, r], k) => shadow.set(k, JSON.stringify(clean(c, r))));
+    B.save?.();
+  }
   if (meta.backend && meta.backend !== be.id) { meta.vers = {}; meta.cursor = ''; Object.values(outbox()).forEach(e => { e.baseVer = ''; e.base = null; }); seeding = true; shadow.forEach((j, k) => { if (!outbox()[k]) outbox()[k] = { k, c: split(k)[0], rec: j, base: null, baseVer: '', at: new Date().toISOString(), by: '', seq: 1, seed: true }; }); seeding = false; }
   meta.backend = be.id; S.backend = be; pulled = false; count(); setState();
-  be.subscribe?.(recs => { S.unreachable = false; S.apply(recs, !pulled); if (!pulled) pulled = true; S.lastSync = meta.lastSync = new Date().toISOString(); setState(); kick(); });
+  be.subscribe?.(recs => { S.unreachable = false; S.apply(recs, !pulled); if (!pulled) { pulled = true; prune(); } S.lastSync = meta.lastSync = new Date().toISOString(); setState(); kick(); });
   S.flush();
 };
 
@@ -1578,7 +1596,7 @@ S.flush = async () => {
   if (busy || !S.backend || navigator.onLine === false) { setState(); return; }
   busy = true; S.error = ''; setState();
   try {
-    if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; }
+    if (!pulled) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs, true); if (r.cursor) meta.cursor = r.cursor; pulled = true; prune(); }
     else if (S.backend.poll) { const r = await timeout(S.backend.pull(meta.cursor), 25000, 'Fetching'); S.apply(r.recs); if (r.cursor) meta.cursor = r.cursor; }
     for (let round = 0; round < 40; round++) {
       const nowMs = Date.now(), batch = Object.values(outbox()).filter(e => !e.hold && !(e.later > nowMs)).slice(0, 25);
@@ -1767,7 +1785,13 @@ SB.auto = () => {
 // who this sign-in is in Bandachi, and the admin's setup and linking (all checked by the server)
 const LINK = 'bandachi-linked';
 SB.rpc = async (fn, body = {}) => { try { return await call('/rest/v1/rpc/' + fn, body, await token()); } catch (e) { if (e.name === 'TypeError') e.code = 'unavailable'; throw e; } };
-SB.whoami = async () => { const w = await SB.rpc('bandachi_whoami'); ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null); return w; };
+SB.whoami = async () => {
+  const w = await SB.rpc('bandachi_whoami'), was = ls.get(LINK)?.app_user || '';
+  ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null);
+  // the device was linked (or unlinked) while the sign-in screen shows names or the setup screen: show the right one
+  if ((w?.linked ? w.app_user : '') !== was && !B.session && document.querySelector('.gate .su-entry, .gate .people') && !document.querySelector('.gate .pad-keys, .gate .su-form')) setTimeout(() => B.gate(), 0);
+  return w;
+};
 SB.linked = () => ls.get(LINK);
 // a device stays linked: once it is linked, it keeps a private device key (only its hash is on the server).
 // If the device ever loses its sign-in, it signs in again on its own and the key puts it back with the
@@ -4168,7 +4192,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     { t: 'h', l: 'Money and sign-off' },
     { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true },
     kind === 'quote' && { k: 'accept', l: 'Add a box for the client to sign and accept the quotation', t: 'check', wide: true },
-    { k: 'by', l: 'Prepared by', d: s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
+    { k: 'by', l: 'Prepared by', d: B.me()?.name || s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
   ].filter(Boolean);
   const stockOpts = B.D.products.map(p => `<option value="${E(p.id)}">${E(p.name)} · K${B.fmt(p.price)}</option>`).join('');
   const body = `${U.form(fields, r)}<h4 class="fsec" style="margin:22px 0 10px">Lines</h4><div class="lines">${r.lines.map(lineRow).join('')}</div>
@@ -6707,14 +6731,24 @@ B.gate = () => {
   B.session = null; document.body.classList.remove('drawer');
   // a device linked to the server belongs to one person: only they can sign in on it. Everyone else needs
   // their own device linked by the admin, so nobody can pick another person's name and set a PIN for them.
-  const owner = B.supa?.session?.() && B.supa?.linked?.()?.app_user;
+  const server = !!B.supa?.config?.(), owner = B.supa?.linked?.()?.app_user;
   const users = B.D.users.filter(u => u.active && (!owner || u.id === owner)).sort((a, b) => (a.id === 'u_admin' ? -1 : b.id === 'u_admin' ? 1 : a.name.localeCompare(b.name)));
   document.getElementById('root').innerHTML = `<div class="field" aria-hidden="true"><i></i><i></i></div><div class="gate"><div class="panel glassy"><img class="logo" src="${B_IMG.full}" alt="Bandachi Enterprises Ltd"><p class="tagline">Top-quality supply solutions tailored to the unique demands of a wide range of industries.</p><div class="step"></div>
     <p class="credit-line">Developed by <img src="${B_IMG.isell}" alt="iSell"> Powered by <img src="${B_IMG.mp}" alt="M&amp;P Developers"></p></div></div>`;
   host = U.$('.gate .step');
   const pick = () => {
     host.onkey = null;
-    if (owner && !users.length) { host.innerHTML = `<h1>Getting your details</h1><p class="muted">This device is linked to your account, but your details have not arrived yet. Check the internet, then try again.</p><button class="btn dark gt-re" style="margin-top:14px">Try again</button>`; U.$('.gt-re', host).onclick = () => location.reload(); return; }
+    // not linked yet: no names, no sample data, only the ways in (staff ask the admin, the admin uses an admin code)
+    if (server && !owner) {
+      host.innerHTML = `<h1>Set up this device</h1><p class="muted">This device is not linked to Bandachi yet, so it shows no work. Staff tap Create an account or Sign in, and the admin lets them in from the admin's computer.</p>${B.signup?.entry() || ''}`;
+      B.signup?.bind(host, pick, who); return;
+    }
+    if (owner && !users.length) {
+      host.innerHTML = `<h1>Getting your details</h1><p class="muted">This device is linked. Your details are coming from the Bandachi server…</p><div class="su-spin" aria-hidden="true"></div><button class="btn ghost gt-re" style="margin-top:14px">Reload</button>`;
+      U.$('.gt-re', host).onclick = () => location.reload();
+      const t = setInterval(() => { if (!host.isConnected) return clearInterval(t); if (B.get('users', owner)) { clearInterval(t); pick(); } }, 1500);
+      return;
+    }
     host.innerHTML = `<h1>${owner ? 'Welcome back' : 'Who is signing in?'}</h1><p class="muted">${owner ? 'Tap your name, then type your 5-digit PIN.' : 'Tap your name, then type your 5-digit PIN.'}</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>${owner ? `<p class="muted" style="margin-top:16px;font-size:13px">This device is linked to ${E(users[0]?.name || 'one person')}. Anyone else signs in on their own device.</p>` : B.signup?.entry() || ''}`;
     U.$$('.person', host).forEach(b => (b.onclick = () => who(B.get('users', b.dataset.u))));
     B.signup?.bind(host, pick, who);

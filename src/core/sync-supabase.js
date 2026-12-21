@@ -43,7 +43,13 @@ SB.auto = () => {
 // who this sign-in is in Bandachi, and the admin's setup and linking (all checked by the server)
 const LINK = 'bandachi-linked';
 SB.rpc = async (fn, body = {}) => { try { return await call('/rest/v1/rpc/' + fn, body, await token()); } catch (e) { if (e.name === 'TypeError') e.code = 'unavailable'; throw e; } };
-SB.whoami = async () => { const w = await SB.rpc('bandachi_whoami'); ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null); return w; };
+SB.whoami = async () => {
+  const w = await SB.rpc('bandachi_whoami'), was = ls.get(LINK)?.app_user || '';
+  ls.set(LINK, w?.linked ? { app_user: w.app_user, admin: !!w.admin } : null);
+  // the device was linked (or unlinked) while the sign-in screen shows names or the setup screen: show the right one
+  if ((w?.linked ? w.app_user : '') !== was && !B.session && document.querySelector('.gate .su-entry, .gate .people') && !document.querySelector('.gate .pad-keys, .gate .su-form')) setTimeout(() => B.gate(), 0);
+  return w;
+};
 SB.linked = () => ls.get(LINK);
 // a device stays linked: once it is linked, it keeps a private device key (only its hash is on the server).
 // If the device ever loses its sign-in, it signs in again on its own and the key puts it back with the
