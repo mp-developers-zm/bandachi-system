@@ -6705,17 +6705,22 @@ const onKey = e => host?.onkey?.(e);
 B.pinPad = (...a) => pad(...a); B.pinLockFor = u => lockFor(u);
 B.gate = () => {
   B.session = null; document.body.classList.remove('drawer');
-  const users = B.D.users.filter(u => u.active).sort((a, b) => (a.id === 'u_admin' ? -1 : b.id === 'u_admin' ? 1 : a.name.localeCompare(b.name)));
+  // a device linked to the server belongs to one person: only they can sign in on it. Everyone else needs
+  // their own device linked by the admin, so nobody can pick another person's name and set a PIN for them.
+  const owner = B.supa?.session?.() && B.supa?.linked?.()?.app_user;
+  const users = B.D.users.filter(u => u.active && (!owner || u.id === owner)).sort((a, b) => (a.id === 'u_admin' ? -1 : b.id === 'u_admin' ? 1 : a.name.localeCompare(b.name)));
   document.getElementById('root').innerHTML = `<div class="field" aria-hidden="true"><i></i><i></i></div><div class="gate"><div class="panel glassy"><img class="logo" src="${B_IMG.full}" alt="Bandachi Enterprises Ltd"><p class="tagline">Top-quality supply solutions tailored to the unique demands of a wide range of industries.</p><div class="step"></div>
     <p class="credit-line">Developed by <img src="${B_IMG.isell}" alt="iSell"> Powered by <img src="${B_IMG.mp}" alt="M&amp;P Developers"></p></div></div>`;
   host = U.$('.gate .step');
   const pick = () => {
     host.onkey = null;
-    host.innerHTML = `<h1>Who is signing in?</h1><p class="muted">Tap your name, then type your 5-digit PIN.</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>${B.signup?.entry() || ''}`;
+    if (owner && !users.length) { host.innerHTML = `<h1>Getting your details</h1><p class="muted">This device is linked to your account, but your details have not arrived yet. Check the internet, then try again.</p><button class="btn dark gt-re" style="margin-top:14px">Try again</button>`; U.$('.gt-re', host).onclick = () => location.reload(); return; }
+    host.innerHTML = `<h1>${owner ? 'Welcome back' : 'Who is signing in?'}</h1><p class="muted">${owner ? 'Tap your name, then type your 5-digit PIN.' : 'Tap your name, then type your 5-digit PIN.'}</p><div class="people">${users.map(u => `<button class="person" data-u="${u.id}"><span class="av">${E(B.initials(u.name))}</span><b>${E(u.name)}</b><small>${E(B.role(u)?.name || '')}</small></button>`).join('')}</div>${owner ? `<p class="muted" style="margin-top:16px;font-size:13px">This device is linked to ${E(users[0]?.name || 'one person')}. Anyone else signs in on their own device.</p>` : B.signup?.entry() || ''}`;
     U.$$('.person', host).forEach(b => (b.onclick = () => who(B.get('users', b.dataset.u))));
     B.signup?.bind(host, pick, who);
   };
   const who = u => {
+    if (!u || (owner && u.id !== owner)) return pick();
     if (!u.pinHash) {
       let first = '';
       const p = pad(host, `Hi ${u.name.split(' ')[0]}, set your PIN`, 'Choose 5 digits only you know. You will use them every time you sign in.', async d => {
