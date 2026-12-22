@@ -4,7 +4,7 @@
 const U = B.ui, E = B.esc, C = B.calc;
 const FIELDS = [
   { k: 'name', l: 'Project', req: true, wide: true }, { k: 'code', l: 'Code' }, { k: 'client', l: 'Client', t: 'sel', o: U.refOpts('clients'), req: true },
-  { k: 'type', l: 'Kind of work', t: 'sel', o: ['Building (NCC 6B)', 'Electrical (NCC 5E)', 'HDPE pipeline', 'Solar', 'Water treatment', 'Shotcreting', 'Other'] }, { k: 'site', l: 'Site' },
+  { k: 'type', l: 'Kind of work', t: 'sel', o: ['Supply of goods', 'Building (NCC 6B)', 'Electrical (NCC 5E)', 'HDPE pipeline', 'Solar', 'Water treatment', 'Shotcreting', 'Supply and installation', 'Other'] }, { k: 'site', l: 'Site' },
   { k: 'value', l: 'Contract value (K)', t: 'num' }, { k: 'budget', l: 'Budget to spend (K)', t: 'num' },
   { k: 'start', l: 'Start', t: 'date' }, { k: 'end', l: 'Finish', t: 'date' }, { k: 'progress', l: 'Work done (%)', t: 'num' },
   { k: 'status', l: 'Stage', t: 'sel', o: ['Planning', 'Mobilising', 'In progress', 'On hold', 'Completed'] }, { k: 'lead', l: 'Site lead', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }

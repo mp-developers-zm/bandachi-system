@@ -261,3 +261,35 @@ U.filterRows = (root, v) => { const s = String(v || '').toLowerCase().trim(); U.
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)))).observe(document.documentElement, { childList: true, subtree: true });
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', () => scan(document)) : scan(document);
 })();
+
+/* Money boxes: every amount gets a K / $ switch. In $ you type US dollars and the box beside it holds the kwacha
+   at the dollar rate, so everything is still saved and added up in kwacha. Tap the kwacha line to change the rate. */
+(() => {
+  const RK = 'bandachi-usd-rate';
+  B.fx = () => B.n((() => { try { return localStorage.getItem(RK); } catch { return ''; } })()) || B.n(B.D?.settings?.usdRate) || 21.45;
+  B.setFx = v => { v = B.n(v); if (!(v > 0)) return; if (B.isAdmin?.()) { B.D.settings.usdRate = v; B.save(); try { localStorage.removeItem(RK); } catch {} } else { try { localStorage.setItem(RK, String(v)); } catch {} } };
+  const LINE = '.lp,.bp,.xp,.pc';
+  const isMoney = i => { if (i.dataset.fx || i.type === 'hidden' || i.type === 'checkbox' || i.closest('.fxw, .dmy')) return false; if (i.matches(LINE)) return true; const lab = i.closest('.f')?.querySelector('label'); return !!lab && /\(K\)/.test(lab.textContent); };
+  const fmtK = v => 'K' + B.fmt(v);
+  const wrap = i => {
+    i.dataset.fx = '1';
+    const w = document.createElement('span'); w.className = 'fxw'; i.replaceWith(w); w.append(i);
+    w.insertAdjacentHTML('beforeend', `<input class="fxu" inputmode="decimal" placeholder="$ 0.00" aria-label="Amount in US dollars" hidden><button type="button" class="fxb" title="Switch between kwacha and US dollars" aria-label="Amount in kwacha. Tap to type it in US dollars">K</button><small class="fxk" hidden></small>`);
+  };
+  const scan = root => root.querySelectorAll?.('input').forEach(i => { if (isMoney(i)) wrap(i); });
+  const push = (w, usd) => { const k = w.querySelector('input:not(.fxu)'), r = B.fx(), v = usd === '' ? '' : String(B.round(B.n(usd) * r)); k.value = v; w.querySelector('.fxk').textContent = usd === '' ? `$1 = K${B.fmt(r)} · change rate` : `= ${fmtK(B.n(v))} at K${B.fmt(r)} per $1 · change rate`; k.dispatchEvent(new Event('input', { bubbles: true })); k.dispatchEvent(new Event('change', { bubbles: true })); };
+  document.addEventListener('click', async e => {
+    const b = e.target.closest?.('.fxb'), kk = e.target.closest?.('.fxk');
+    if (b) { const w = b.closest('.fxw'), k = w.querySelector('input:not(.fxu)'), u = w.querySelector('.fxu'), cap = w.querySelector('.fxk'), toUsd = !b.classList.contains('usd');
+      if (toUsd && k.readOnly) return U.toast('This amount is added up from the items. Switch the items to $ instead.');
+      b.classList.toggle('usd', toUsd); b.textContent = toUsd ? '$' : 'K'; b.setAttribute('aria-label', toUsd ? 'Amount in US dollars. Tap to type it in kwacha' : 'Amount in kwacha. Tap to type it in US dollars');
+      k.hidden = toUsd; u.hidden = !toUsd; cap.hidden = !toUsd;
+      if (toUsd) { u.value = k.value ? String(B.round(B.n(k.value) / B.fx())) : ''; push(w, u.value); u.focus(); } else k.focus();
+      return; }
+    if (kk) { const v = await U.dialog({ title: 'Dollar rate', ok: 'Use this rate', html: `<div class="form"><div class="f wide"><label for="fxr">Kwacha for $1</label><input id="fxr" inputmode="decimal" value="${B.fx()}"></div></div><p class="muted" style="margin:8px 0 0">${B.isAdmin?.() ? 'Saved for everyone.' : 'Saved on this device. The admin sets the rate for everyone in Settings.'}</p>` });
+      if (!v || !(B.n(v.fxr) > 0)) return; B.setFx(v.fxr); document.querySelectorAll('.fxw').forEach(w => { const u = w.querySelector('.fxu'); if (!u.hidden) push(w, u.value); }); U.toast(`Dollar rate K${B.fmt(B.n(v.fxr))}`); }
+  });
+  document.addEventListener('input', e => { const u = e.target.closest?.('.fxu'); if (u) { e.stopPropagation(); push(u.closest('.fxw'), u.value); } }, true);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches?.('input') && isMoney(n)) wrap(n); else scan(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+  scan(document);
+})();

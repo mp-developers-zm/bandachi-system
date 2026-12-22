@@ -1224,6 +1224,14 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 .ogp img{width:100%;height:100%;object-fit:cover;display:block}
 .otl{display:flex;flex-direction:column;gap:8px;border-left:2px solid var(--line,#e3e6ee);padding-left:12px}
 .oti{display:flex;flex-direction:column;font-size:14px}.oti .muted{font-size:12px}
+/* K / $ switch on money boxes */
+.fxw{display:flex;gap:4px;align-items:stretch;position:relative;width:100%;min-width:0}
+.fxw>input{flex:1;min-width:0;width:auto}
+.fxb{flex:none;min-width:30px;padding:0 6px;border-radius:9px;border:1px solid var(--line,#dfe3ec);background:#fff;color:var(--ink,#111);font-weight:700;font-size:12px;cursor:pointer}
+.fxb.usd{background:#14532d;color:#fff;border-color:#14532d}
+.fxk{position:absolute;left:2px;top:100%;margin-top:2px;font-size:11px;color:var(--muted,#667);white-space:nowrap;cursor:pointer;text-decoration:underline dotted;z-index:1}
+.f:has(.fxk:not([hidden])){margin-bottom:14px}
+.lrow:has(.fxk:not([hidden])){margin-bottom:16px}
 </style>
 </head>
 <body>
@@ -2717,6 +2725,38 @@ U.filterRows = (root, v) => { const s = String(v || '').toLowerCase().trim(); U.
   const scan = root => { if (root.matches?.('input[type="date"]')) enhance(root); root.querySelectorAll?.('input[type="date"]').forEach(enhance); };
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && scan(n)))).observe(document.documentElement, { childList: true, subtree: true });
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', () => scan(document)) : scan(document);
+})();
+
+/* Money boxes: every amount gets a K / $ switch. In $ you type US dollars and the box beside it holds the kwacha
+   at the dollar rate, so everything is still saved and added up in kwacha. Tap the kwacha line to change the rate. */
+(() => {
+  const RK = 'bandachi-usd-rate';
+  B.fx = () => B.n((() => { try { return localStorage.getItem(RK); } catch { return ''; } })()) || B.n(B.D?.settings?.usdRate) || 21.45;
+  B.setFx = v => { v = B.n(v); if (!(v > 0)) return; if (B.isAdmin?.()) { B.D.settings.usdRate = v; B.save(); try { localStorage.removeItem(RK); } catch {} } else { try { localStorage.setItem(RK, String(v)); } catch {} } };
+  const LINE = '.lp,.bp,.xp,.pc';
+  const isMoney = i => { if (i.dataset.fx || i.type === 'hidden' || i.type === 'checkbox' || i.closest('.fxw, .dmy')) return false; if (i.matches(LINE)) return true; const lab = i.closest('.f')?.querySelector('label'); return !!lab && /\(K\)/.test(lab.textContent); };
+  const fmtK = v => 'K' + B.fmt(v);
+  const wrap = i => {
+    i.dataset.fx = '1';
+    const w = document.createElement('span'); w.className = 'fxw'; i.replaceWith(w); w.append(i);
+    w.insertAdjacentHTML('beforeend', `<input class="fxu" inputmode="decimal" placeholder="$ 0.00" aria-label="Amount in US dollars" hidden><button type="button" class="fxb" title="Switch between kwacha and US dollars" aria-label="Amount in kwacha. Tap to type it in US dollars">K</button><small class="fxk" hidden></small>`);
+  };
+  const scan = root => root.querySelectorAll?.('input').forEach(i => { if (isMoney(i)) wrap(i); });
+  const push = (w, usd) => { const k = w.querySelector('input:not(.fxu)'), r = B.fx(), v = usd === '' ? '' : String(B.round(B.n(usd) * r)); k.value = v; w.querySelector('.fxk').textContent = usd === '' ? `$1 = K${B.fmt(r)} · change rate` : `= ${fmtK(B.n(v))} at K${B.fmt(r)} per $1 · change rate`; k.dispatchEvent(new Event('input', { bubbles: true })); k.dispatchEvent(new Event('change', { bubbles: true })); };
+  document.addEventListener('click', async e => {
+    const b = e.target.closest?.('.fxb'), kk = e.target.closest?.('.fxk');
+    if (b) { const w = b.closest('.fxw'), k = w.querySelector('input:not(.fxu)'), u = w.querySelector('.fxu'), cap = w.querySelector('.fxk'), toUsd = !b.classList.contains('usd');
+      if (toUsd && k.readOnly) return U.toast('This amount is added up from the items. Switch the items to $ instead.');
+      b.classList.toggle('usd', toUsd); b.textContent = toUsd ? '$' : 'K'; b.setAttribute('aria-label', toUsd ? 'Amount in US dollars. Tap to type it in kwacha' : 'Amount in kwacha. Tap to type it in US dollars');
+      k.hidden = toUsd; u.hidden = !toUsd; cap.hidden = !toUsd;
+      if (toUsd) { u.value = k.value ? String(B.round(B.n(k.value) / B.fx())) : ''; push(w, u.value); u.focus(); } else k.focus();
+      return; }
+    if (kk) { const v = await U.dialog({ title: 'Dollar rate', ok: 'Use this rate', html: `<div class="form"><div class="f wide"><label for="fxr">Kwacha for $1</label><input id="fxr" inputmode="decimal" value="${B.fx()}"></div></div><p class="muted" style="margin:8px 0 0">${B.isAdmin?.() ? 'Saved for everyone.' : 'Saved on this device. The admin sets the rate for everyone in Settings.'}</p>` });
+      if (!v || !(B.n(v.fxr) > 0)) return; B.setFx(v.fxr); document.querySelectorAll('.fxw').forEach(w => { const u = w.querySelector('.fxu'); if (!u.hidden) push(w, u.value); }); U.toast(`Dollar rate K${B.fmt(B.n(v.fxr))}`); }
+  });
+  document.addEventListener('input', e => { const u = e.target.closest?.('.fxu'); if (u) { e.stopPropagation(); push(u.closest('.fxw'), u.value); } }, true);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches?.('input') && isMoney(n)) wrap(n); else scan(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+  scan(document);
 })();
 
 /* core/logi */
@@ -5398,7 +5438,7 @@ B.views.stock = root => {
 const U = B.ui, E = B.esc, C = B.calc;
 const FIELDS = [
   { k: 'name', l: 'Project', req: true, wide: true }, { k: 'code', l: 'Code' }, { k: 'client', l: 'Client', t: 'sel', o: U.refOpts('clients'), req: true },
-  { k: 'type', l: 'Kind of work', t: 'sel', o: ['Building (NCC 6B)', 'Electrical (NCC 5E)', 'HDPE pipeline', 'Solar', 'Water treatment', 'Shotcreting', 'Other'] }, { k: 'site', l: 'Site' },
+  { k: 'type', l: 'Kind of work', t: 'sel', o: ['Supply of goods', 'Building (NCC 6B)', 'Electrical (NCC 5E)', 'HDPE pipeline', 'Solar', 'Water treatment', 'Shotcreting', 'Supply and installation', 'Other'] }, { k: 'site', l: 'Site' },
   { k: 'value', l: 'Contract value (K)', t: 'num' }, { k: 'budget', l: 'Budget to spend (K)', t: 'num' },
   { k: 'start', l: 'Start', t: 'date' }, { k: 'end', l: 'Finish', t: 'date' }, { k: 'progress', l: 'Work done (%)', t: 'num' },
   { k: 'status', l: 'Stage', t: 'sel', o: ['Planning', 'Mobilising', 'In progress', 'On hold', 'Completed'] }, { k: 'lead', l: 'Site lead', t: 'sel', o: U.refOpts('staff') }, { k: 'notes', l: 'Notes', t: 'area', wide: true }
@@ -5814,7 +5854,7 @@ const COMPANY = [{ k: 'company', l: 'Company name', wide: true }, { k: 'tpin', l
   { k: 'bank', l: 'Bank' }, { k: 'accName', l: 'Account name' }, { k: 'accNo', l: 'Account number' }, { k: 'bankAddr', l: 'Branch' }, { k: 'preparedBy', l: 'Name on documents' }, { k: 'creditOnDocs', l: 'Show "Developed by iSell, Powered by M&P Developers" on printed documents', t: 'check', wide: true }];
 const MONEY = [{ k: 'vatRate', l: 'VAT (%)', t: 'num' }, { k: 'vatDefault', l: 'Add VAT to new quotations and invoices', t: 'check' }, { k: 'quoteDays', l: 'Quotations valid for (days)', t: 'num' }, { k: 'payDays', l: 'Invoices due after (days)', t: 'num' },
   { k: 'napsaRate', l: 'NAPSA, each side (%)', t: 'num' }, { k: 'napsaCeiling', l: 'NAPSA monthly ceiling (K)', t: 'num' }, { k: 'nhimaRate', l: 'NHIMA, each side (%)', t: 'num' }, { k: 'sdlRate', l: 'Skills levy (%)', t: 'num' }, { k: 'wcfRate', l: "Workers' compensation (%)", t: 'num', hint: 'Use the rate on your WCFCB assessment.' },
-  { k: 'fuelPrice', l: 'Diesel price (K per litre)', t: 'num' }, { k: 'fuelUse', l: 'Truck fuel use (litres per 100 km)', t: 'num' }, { k: 'allowance', l: 'Driver allowance per day (K)', t: 'num' }, { k: 'usdRate', l: 'Dollar rate (K for US$1)', t: 'num', hint: 'Used for trips and hires priced in US dollars. Update it when the rate moves.' }, { k: 'runHours', l: 'Usual hours, Zambia to Congo run', t: 'num' }, { k: 'margin', l: 'Freight margin (%)', t: 'num' }];
+  { k: 'usdRate', l: 'Dollar rate (K for $1)', t: 'num', hint: 'Used when an amount is typed in US dollars, and for trips priced in dollars.' }, { k: 'fuelPrice', l: 'Diesel price (K per litre)', t: 'num' }, { k: 'fuelUse', l: 'Truck fuel use (litres per 100 km)', t: 'num' }, { k: 'allowance', l: 'Driver allowance per day (K)', t: 'num' }, { k: 'usdRate', l: 'Dollar rate (K for US$1)', t: 'num', hint: 'Used for trips and hires priced in US dollars. Update it when the rate moves.' }, { k: 'runHours', l: 'Usual hours, Zambia to Congo run', t: 'num' }, { k: 'margin', l: 'Freight margin (%)', t: 'num' }];
 const HOURS = [{ k: 'inFrom', l: 'Check-in opens at' }, { k: 'inBy', l: 'Late after', hint: 'People who check in after this time show as late.' }, { k: 'outAt', l: 'Work ends at' }];
 
 const access = () => `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><p class="muted" style="margin:0;flex:1;min-width:240px">Pick each person's role, which decides the parts of the system they can open. Sensitive information stays hidden from everyone except you unless you tick it for that person.</p><button class="btn sm dark nr">${B.ic('plus')}New role</button><a class="btn sm ghost" href="#settings/org">Departments</a></div>
