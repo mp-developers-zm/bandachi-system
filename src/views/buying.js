@@ -4,7 +4,7 @@
    and a price history of every item so old prices are easy to look up. Linked to client orders. */
 const U = B.ui, E = B.esc;
 const P = B.prices = {};
-let tab = 'suppliers', qs = '';
+let tab = 'suppliers', qs = '', of = 'all';
 const key = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sup = id => B.name('suppliers', id);
 const isImg = f => /^image\//.test(f?.type || '');
@@ -69,15 +69,31 @@ B.squoteOpen = (id, after = () => {}) => {
 };
 
 // a purchase order to a supplier: what we are buying from them
-const OF = () => [{ k: 'supplier', l: 'Supplier', t: 'sel', o: U.refOpts('suppliers'), req: true }, { k: 'date', l: 'Date', t: 'date', req: true }, { k: 'order', l: 'For client order', t: 'sel', o: ordOpts }, { k: 'files', l: 'Their invoice, delivery note or photos', t: 'files', wide: true }];
+const ORIGINS = [['local', 'In Zambia (local supplier)'], ['import', 'From outside Zambia (imported)']];
+const IMP = ['country', 'ship', 'eta', 'track', 'agent', 'freight', 'duty', 'clearing'];
+const OF = () => [{ k: 'supplier', l: 'Supplier', t: 'sel', o: U.refOpts('suppliers'), req: true }, { k: 'date', l: 'Date', t: 'date', req: true }, { k: 'order', l: 'For client order', t: 'sel', o: ordOpts },
+  { k: 'origin', l: 'Where it comes from', t: 'sel', o: ORIGINS, wide: true },
+  { k: 'country', l: 'Country it comes from', ph: 'e.g. South Africa' }, { k: 'ship', l: 'Shipped by', t: 'sel', o: ['Road', 'Sea then road', 'Air', 'Rail', 'Courier'] },
+  { k: 'eta', l: 'Expected in Zambia', t: 'date' }, { k: 'track', l: 'Tracking or bill of lading number' }, { k: 'agent', l: 'Clearing agent' },
+  { k: 'freight', l: 'Freight and transport (K)', t: 'num' }, { k: 'duty', l: 'Duty and import VAT (K)', t: 'num' }, { k: 'clearing', l: 'Clearing and border fees (K)', t: 'num' },
+  { k: 'files', l: 'Their invoice, delivery note, customs papers or photos', t: 'files', wide: true }];
+const isImp = p => p.origin === 'import';
+const landed = p => B.n(p.freight) + B.n(p.duty) + B.n(p.clearing);
+B.poOrigin = p => isImp(p) ? `Imported${p.country ? ' from ' + p.country : ''}` : 'In Zambia';
 B.poEdit = (rec, after = () => {}) => {
   const isNew = !rec?.id, r = rec ? structuredClone(rec) : {}; if (isNew) Object.assign(r, { date: B.today(), status: 'Draft', files: [], ...r });
   const sh = U.sheet({ title: isNew ? 'New purchase order' : `Change ${r.no}`, wide: true, body: `${U.form(OF(), r)}<h4 class="fsec" style="margin:20px 0 8px">What we are buying</h4>${lineBox(r.lines)}`, foot: `<button class="btn ghost newsup">${B.ic('plus')}New supplier</button><span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">Save</button>` });
   const read = bindLines(sh.el, 'cost');
-  U.$('.newsup', sh.el).onclick = () => B.supplierEdit(null, s => { const sel = U.$('#f_supplier', sh.el); sel.insertAdjacentHTML('beforeend', `<option value="${E(s.id)}">${E(s.name)}</option>`); sel.value = s.id; });
+  const el = sh.el, org = U.$('#f_origin', el), sel = U.$('#f_supplier', el), impF = IMP.map(k => U.$('#f_' + k, el)?.closest('.f')).filter(Boolean);
+  const show = () => impF.forEach(f => (f.hidden = org.value !== 'import'));
+  const fromSup = () => { const s = B.get('suppliers', sel.value); if (!s) return; const abroad = s.country && !/^zambia$/i.test(s.country.trim()); org.value = abroad ? 'import' : 'local'; const c = U.$('#f_country', el); if (abroad && c && !c.value) c.value = s.country; show(); };
+  if (!r.origin) { org.value = 'local'; fromSup(); }
+  org.addEventListener('change', show); sel.addEventListener('change', fromSup); show();
+  U.$('.newsup', sh.el).onclick = () => B.supplierEdit(null, s => { sel.insertAdjacentHTML('beforeend', `<option value="${E(s.id)}">${E(s.name)}</option>`); sel.value = s.id; fromSup(); });
   U.$('.cancel', sh.el).onclick = sh.close;
   U.$('.save', sh.el).onclick = () => {
     const o = U.read(sh.el, OF(), r); if (!o) return; o.lines = read();
+    if (o.origin !== 'import') IMP.forEach(k => delete o[k]);
     if (!o.lines.length) return U.toast('Add at least one item');
     if (isNew) { o.no = 'PO-' + B.pad(B.next('po'), 4); o.by = B.me()?.name || ''; }
     B.put('pos', o);
@@ -101,7 +117,7 @@ B.supplierOpen = (id, after = () => {}) => {
   const sh = U.sheet({ title: s.name, wide: true, body: `${U.dl([s.cat && ['Supplies', E(s.cat)], s.contact && ['Contact', E(s.contact)], s.phone && ['Phone', `<a href="tel:${E(s.phone)}">${E(s.phone)}</a>`], s.email && ['Email', `<a href="mailto:${E(s.email)}">${E(s.email)}</a>`], (s.town || s.country) && ['Where', E([s.town, s.country].filter(Boolean).join(', '))], s.lead && ['Delivers in', `${E(s.lead)} days`], s.terms && ['We pay within', `${E(s.terms)} days`], s.rating && ['Rating', E(s.rating)], ['Bought from them', B.money(bought)], s.notes && ['Notes', E(s.notes)]])}
     <h4 class="fsec" style="margin:18px 0 8px">Their latest prices</h4>${U.table([{ l: 'Item', v: x => `<b>${E(x.item)}</b>` }, { l: 'Price', r: 1, v: x => B.money(x.price) }, { l: 'When', v: x => `${B.d(x.date)}<span class="sub">${E(x.src)} ${E(x.ref || '')}</span>` }], latest, 'No prices from them yet.')}
     <h4 class="fsec" style="margin:18px 0 8px">Quotations they gave us</h4><div class="list">${qts.map(q => `<button class="li sq" data-id="${E(q.id)}"><span class="ic">${B.ic('quote')}</span><span class="t"><b>${E(q.ref || q.no)}</b><span>${B.d(q.date)} · ${E(q.status)}</span></span><b class="num">${B.money((q.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.price), 0))}</b></button>`).join('') || '<p class="muted">None yet.</p>'}</div>
-    <h4 class="fsec" style="margin:18px 0 8px">What we ordered from them</h4><div class="list">${pos.map(p => `<button class="li po" data-id="${E(p.id)}"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(p.no)}</b><span>${B.d(p.date)} · ${E(p.status)}</span></span><b class="num">${B.money(poTotal(p))}</b></button>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>`,
+    <h4 class="fsec" style="margin:18px 0 8px">What we ordered from them</h4><div class="list">${pos.map(p => `<button class="li po" data-id="${E(p.id)}"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(p.no)}</b><span>${B.d(p.date)} · ${E(p.status)} · ${E(B.poOrigin(p))}</span></span><b class="num">${B.money(poTotal(p))}</b></button>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>`,
     foot: `<button class="btn ghost ed">${B.ic('edit')}Change details</button><span class="sp"></span><button class="btn rq">Record their quotation</button><button class="btn dark mk">${B.ic('cart')}Order from them</button>` });
   const re = () => { after(); B.supplierOpen(id, after); };
   sh.el.addEventListener('click', e => { const q = e.target.closest('.sq'), p = e.target.closest('.po'); if (q) { sh.close(); B.squoteOpen(q.dataset.id, re); } if (p) { sh.close(); B.openPO(p.dataset.id, re); } });
@@ -124,16 +140,25 @@ B.views.suppliers = (root, arg) => {
   let body = '', add = '';
   if (tab === 'suppliers') { add = 'New supplier'; body = U.table([{ l: 'Supplier', v: s => `<b>${E(s.name)}</b><span class="sub">${E(s.cat || '')}</span>` }, { l: 'Contact', v: s => `${E(s.contact || '')}<span class="sub">${E(s.phone || '')}</span>` }, { l: 'Quotations', r: 1, v: s => String(B.D.squotes.filter(q => q.supplier === s.id).length) }, { l: 'Orders', r: 1, v: s => String(B.D.pos.filter(p => p.supplier === s.id).length) }, { l: 'Last bought', v: s => { const p = B.D.pos.filter(x => x.supplier === s.id).sort((a, b) => String(b.date).localeCompare(String(a.date)))[0]; return p ? B.d(p.date) : ''; } }], [...B.D.suppliers].sort((a, b) => String(a.name).localeCompare(String(b.name))), 'No suppliers yet. Add your first one.'); }
   if (tab === 'quotes') { add = 'Record a supplier quotation'; body = U.table([{ l: 'Supplier', v: q => `<b>${E(sup(q.supplier))}</b><span class="sub">${E(q.ref || q.no)}${q.order && B.isAdmin() ? ' · for ' + E(B.name('orders', q.order, 'no')) : ''}</span>` }, { l: 'Date', v: q => B.d(q.date) }, { l: 'Files', v: q => (q.files || []).length ? `${B.ic('doc')} ${q.files.length}` : '' }, { l: 'Total', r: 1, v: q => B.money((q.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.price), 0)) }, { l: 'Status', v: q => U.pill(q.status, q.status === 'Accepted' ? 'ok' : q.status === 'Declined' ? 'bad' : 'warn') }], [...B.D.squotes].sort((a, b) => String(b.date).localeCompare(String(a.date))), 'No supplier quotations yet.'); }
-  if (tab === 'bought') { add = 'New purchase order'; body = U.table([{ l: 'Order', v: p => `<b>${E(p.no)}</b><span class="sub">${p.order && B.isAdmin() ? 'for ' + E(B.name('orders', p.order, 'no')) : ''}</span>` }, { l: 'Supplier', v: p => E(sup(p.supplier)) }, { l: 'Date', v: p => B.d(p.date) }, { l: 'Total', r: 1, v: p => B.money(poTotal(p)) }, { l: 'Status', v: p => U.pill(p.status, p.status === 'Received' ? 'ok' : p.status === 'Ordered' ? 'warn' : '') }], [...B.D.pos].sort((a, b) => String(b.date).localeCompare(String(a.date))), 'Nothing bought yet.'); }
+  if (tab === 'bought') {
+    add = 'New purchase order';
+    const pos = [...B.D.pos].sort((a, b) => String(b.date).localeCompare(String(a.date))).filter(p => of === 'all' || (of === 'import' ? isImp(p) : of === 'local' ? !isImp(p) : isImp(p) && p.status !== 'Received'));
+    const late = p => isImp(p) && p.eta && p.eta < B.today() && p.status !== 'Received';
+    body = `<div class="chips" style="margin-bottom:10px">${[['all', 'All'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way']].map(([k, l]) => `<button class="chip ${k === of ? 'on' : ''}" data-of="${k}">${l}</button>`).join('')}</div>` + U.table([{ l: 'Order', v: p => `<b>${E(p.no)}</b><span class="sub">${p.order && B.isAdmin() ? 'for ' + E(B.name('orders', p.order, 'no')) : ''}</span>` }, { l: 'Supplier', v: p => E(sup(p.supplier)) },
+      { l: 'From', v: p => isImp(p) ? `${U.pill('Imported', 'warn')}<span class="sub">${E([p.country, p.ship].filter(Boolean).join(' · '))}</span>` : U.pill('In Zambia', 'ok') },
+      { l: 'Date', v: p => `${B.d(p.date)}${isImp(p) && p.eta && p.status !== 'Received' ? `<span class="sub">${late(p) ? '<b style="color:var(--bad)">late,</b> ' : ''}due ${B.d(p.eta)}</span>` : ''}` },
+      { l: 'Total', r: 1, v: p => `${B.money(poTotal(p))}${isImp(p) && landed(p) ? `<span class="sub">landed ${B.money(poTotal(p) + landed(p))}</span>` : ''}` }, { l: 'Status', v: p => U.pill(p.status, p.status === 'Received' ? 'ok' : p.status === 'Ordered' ? 'warn' : '') }], pos, 'Nothing here.');
+  }
   if (tab === 'prices') {
     const groups = {}; all.forEach(x => (groups[x.k] = groups[x.k] || []).push(x));
     const rows = Object.entries(groups).map(([k, xs]) => { const lo = xs.reduce((m, x) => x.price < m.price ? x : m, xs[0]); return { id: k, item: xs[0].item, last: xs[0], lo, n: xs.length, sups: new Set(xs.map(x => x.supplier)).size }; }).sort((a, b) => a.item.localeCompare(b.item));
     body = U.table([{ l: 'Item', v: r => `<b>${E(r.item)}</b><span class="sub">${r.n} price${r.n > 1 ? 's' : ''} from ${r.sups} supplier${r.sups > 1 ? 's' : ''}</span>` }, { l: 'Last price', r: 1, v: r => `${B.money(r.last.price)}<span class="sub">${E(sup(r.last.supplier))} · ${B.d(r.last.date)}</span>` }, { l: 'Lowest', r: 1, v: r => `${B.money(r.lo.price)}<span class="sub">${E(sup(r.lo.supplier))}</span>` }], rows, 'Prices show here once you record supplier quotations or purchase orders.');
   }
   root.innerHTML = U.band({ title: 'Suppliers and buying', sub: 'Your suppliers, the quotations they gave you, what you bought from them, and every price, so you can check what you paid before.', acts: add ? `<button class="btn white add">${B.ic('plus')}${add}</button>` : '',
-    figs: [{ l: 'Suppliers', v: String(B.D.suppliers.length) }, { l: 'Supplier quotations', v: String(B.D.squotes.length) }, { l: 'Bought this year', v: B.kshort(B.D.pos.filter(p => p.status === 'Received' && String(p.date).slice(0, 4) === B.today().slice(0, 4)).reduce((t, p) => t + poTotal(p), 0)) }, { l: 'Items with prices', v: String(new Set(all.map(x => x.k)).size) }] }) + `
+    figs: [{ l: 'Suppliers', v: String(B.D.suppliers.length) }, { l: 'Supplier quotations', v: String(B.D.squotes.length) }, { l: 'Bought this year', v: B.kshort(B.D.pos.filter(p => p.status === 'Received' && String(p.date).slice(0, 4) === B.today().slice(0, 4)).reduce((t, p) => t + poTotal(p), 0)) }, { l: 'Imports on the way', v: String(B.D.pos.filter(p => isImp(p) && p.status !== 'Received').length) }, { l: 'Items with prices', v: String(new Set(all.map(x => x.k)).size) }] }) + `
   <div class="content"><div class="card"><div class="tools">${U.tabs([['suppliers', 'Suppliers'], ['quotes', 'Their quotations'], ['bought', 'What we bought'], ['prices', 'Price history']], tab)}${U.searchBox('bs', qs, tab === 'prices' ? 'Search an item' : 'Search')}</div>${body}</div></div>`;
   U.bindTabs(root, t => { tab = t; again(); });
+  U.$$('[data-of]', root).forEach(b => (b.onclick = () => { of = b.dataset.of; again(); }));
   U.bindSearch(root, 'bs', v => { qs = v; U.filterRows(root, v); }); U.filterRows(root, qs);
   U.rowClicks(root, id => tab === 'suppliers' ? B.supplierOpen(id, again) : tab === 'quotes' ? B.squoteOpen(id, again) : tab === 'bought' ? B.openPO(id, again) : itemOpen(id));
   U.$('.add', root)?.addEventListener('click', () => tab === 'suppliers' ? B.supplierEdit(null, again) : tab === 'quotes' ? B.squoteEdit(null, again) : B.poEdit(null, again));

@@ -86,7 +86,7 @@ const expOf = (m, div) => B.round(B.D.expenses.filter(e => B.month(e.date) === m
 // what the work itself cost: trip running costs, goods received from suppliers and payroll. Profit is sales less these.
 const costOf = (m, div) => {
   const trips = !div || div === 'Logistics' ? B.D.trips.filter(t => B.month(t.depart) === m).reduce((s, t) => s + C.tripCost(t), 0) : 0;
-  const goods = !div || div === 'Supply' ? B.D.pos.filter(p => p.status === 'Received' && B.month(p.received || p.date) === m).reduce((s, p) => s + (p.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.cost), 0), 0) : 0;
+  const goods = !div || div === 'Supply' ? B.D.pos.filter(p => p.status === 'Received' && B.month(p.received || p.date) === m).reduce((s, p) => s + (p.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.cost), 0) + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0) : 0;
   const pay = !div || div === 'Admin' ? B.D.payroll.filter(r => r.month === m).reduce((s, r) => s + r.lines.reduce((t, l) => t + B.n(l.cost), 0), 0) : 0;
   const jobs = B.D.expenses.filter(e => isJob(e) && !e.payroll && B.month(e.date) === m && (!div || e.division === div)).reduce((s, e) => s + B.n(e.amount), 0);
   return B.round(trips + goods + pay + jobs);
