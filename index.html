@@ -3458,7 +3458,7 @@ BK.DEFAULT = [
   ['3000', "Owners' capital", 'equity'], ['3100', 'Profit kept from past years', 'equity'],
   ['4000', 'Sales: Logistics', 'income'], ['4010', 'Sales: Supply', 'income'], ['4020', 'Sales: Projects', 'income'], ['4900', 'Other income', 'income'],
   ['5000', 'Cost of goods sold', 'expense'], ['5050', 'Project materials', 'expense'], ['5100', 'Fuel', 'expense'], ['5110', 'Tolls, border and clearing', 'expense'], ['5120', 'Driver allowances', 'expense'],
-  ['5130', 'Truck repairs and parts', 'expense'], ['5140', 'Tyres', 'expense'], ['5150', 'Hired transport', 'expense'], ['5160', 'Tracking', 'expense'],
+  ['5130', 'Truck repairs and parts', 'expense'], ['5140', 'Tyres', 'expense'], ['5150', 'Hired transport', 'expense'], ['5160', 'Tracking', 'expense'], ['5200', 'Other job costs', 'expense'],
   ['6000', 'Salaries and wages', 'expense'], ['6010', 'NAPSA, company share', 'expense'], ['6020', 'NHIMA, company share', 'expense'], ['6030', 'Skills levy', 'expense'], ['6040', "Workers' compensation", 'expense'],
   ['6100', 'Rent', 'expense'], ['6110', 'Utilities and internet', 'expense'], ['6120', 'Office', 'expense'], ['6130', 'Travel', 'expense'], ['6140', 'Bank charges', 'expense'],
   ['6150', 'Insurance and licences', 'expense'], ['6160', 'Professional fees', 'expense'], ['6190', 'Other expenses', 'expense'], ['6200', 'Interest on loans', 'expense'], ['6300', 'Depreciation', 'expense']
@@ -3468,7 +3468,7 @@ BK.acc = code => BK.accounts().find(a => a.code === code) || { code, name: 'Acco
 BK.TYPES = { asset: 'Assets', liability: 'Liabilities', equity: 'Owners', income: 'Income', expense: 'Expenses' };
 const debitSide = t => t === 'asset' || t === 'expense';
 
-const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120' };
+const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
 const SALES = { Logistics: '4000', Supply: '4010', Projects: '4020' };
 const PKEY = { zra: '2200', sdl: '2230', napsa: '2210', nhima: '2220', wcf: '2240' };
 const cashAcc = how => (/cash/i.test(how || '') ? '1000' : /mobile|airtel|mtn|zamtel/i.test(how || '') ? '1020' : '1010');
@@ -3490,6 +3490,7 @@ BK.entries = () => {
   D.expenses.filter(e => e.cat !== 'Loan repayments').forEach(e => {
     const amt = n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
     let dr = EXP[e.cat] || '6190';
+    if (e.kind === 'job' && dr >= '6000') dr = '5200'; // a job cost belongs with the cost of the work
     if (e.payroll) dr = e.pkey ? (e.pkey.startsWith('p_') ? '2300' : PKEY[e.pkey] || '2200') : e.cat === 'Salaries' ? '2300' : /napsa/i.test(e.payee) ? '2210' : /nhima/i.test(e.payee) ? '2220' : /skills/i.test(e.payee) ? '2230' : /compensation/i.test(e.payee) ? '2240' : '2200';
     add(e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
   });
@@ -6758,7 +6759,7 @@ const exportBtns = '<div class="bk-x"><button class="btn sm ghost xcsv">' + B.ic
 
 const views = {
   over: es => { const [f, t] = range(), p = BK.pl(f, t, es), b = BK.bs(t, es), ch = BK.check(), v = BK.vat(f, t, es), drafts = (B.D.journals || []).filter(j => j.status !== 'Approved').length;
-    return `${pick()}<div class="bk-cards"><div class="bk-c"><small>Sales</small><b>${K(p.ti)}</b></div><div class="bk-c"><small>Profit</small><b class="${p.net < 0 ? 'neg' : ''}">${K(p.net)}</b></div><div class="bk-c"><small>Cash and bank now</small><b>${K(['1000', '1010', '1020', '1030'].reduce((s, c) => s + BK.bal(BK.balances('', B.today(), es), c), 0))}</b></div><div class="bk-c"><small>Clients owe</small><b>${K(BK.bal(BK.balances('', B.today(), es), '1100'))}</b></div><div class="bk-c"><small>We owe suppliers</small><b>${K(BK.bal(BK.balances('', B.today(), es), '2000'))}</b></div><div class="bk-c"><small>VAT to pay ZRA</small><b>${K(v.due)}</b></div></div>
+    return `${pick()}<div class="bk-cards"><div class="bk-c"><small>Sales</small><b>${K(p.ti)}</b></div><div class="bk-c"><small>Profit from the work</small><b class="${p.gross < 0 ? 'neg' : ''}">${K(p.gross)}</b></div><div class="bk-c"><small>Business expenses</small><b>${K(p.opx)}</b></div><div class="bk-c"><small>Cash and bank now</small><b>${K(['1000', '1010', '1020', '1030'].reduce((s, c) => s + BK.bal(BK.balances('', B.today(), es), c), 0))}</b></div><div class="bk-c"><small>Clients owe</small><b>${K(BK.bal(BK.balances('', B.today(), es), '1100'))}</b></div><div class="bk-c"><small>We owe suppliers</small><b>${K(BK.bal(BK.balances('', B.today(), es), '2000'))}</b></div><div class="bk-c"><small>VAT to pay ZRA</small><b>${K(v.due)}</b></div></div>
     <div class="note ${ch.ok ? '' : 'warn'}" style="margin-top:14px">${ch.ok ? `The books balance: debits and credits are both ${K(ch.dr)}.` : `Debits ${K(ch.dr)} and credits ${K(ch.cr)} don't match. Check the journal.`}${drafts ? ` ${drafts} journal${drafts > 1 ? 's wait' : ' waits'} for the admin's approval.` : ''}${B.D.settings.booksLock ? ` Closed up to ${B.d(B.D.settings.booksLock)}.` : ''} Total assets ${K(b.ta)}, liabilities ${K(b.tl)}.</div>
     <div class="bk-acts"><button class="btn dark njl">${B.ic('plus')}New journal</button><button class="btn ncn">${B.ic('plus')}Credit note</button><button class="btn ndn">${B.ic('plus')}Debit note</button><button class="btn nas">${B.ic('plus')}Fixed asset</button><button class="btn psp">${B.ic('cash')}Pay a supplier</button>${B.isAdmin() ? `<button class="btn ghost cls">${B.ic('lock')}Close a period</button>` : ''}</div>`; },
   journal: es => { const [f, t] = range(), list = es.filter(e => e.date >= f && e.date <= t), drafts = (B.D.journals || []).filter(j => j.status !== 'Approved');

@@ -17,7 +17,7 @@ BK.DEFAULT = [
   ['3000', "Owners' capital", 'equity'], ['3100', 'Profit kept from past years', 'equity'],
   ['4000', 'Sales: Logistics', 'income'], ['4010', 'Sales: Supply', 'income'], ['4020', 'Sales: Projects', 'income'], ['4900', 'Other income', 'income'],
   ['5000', 'Cost of goods sold', 'expense'], ['5050', 'Project materials', 'expense'], ['5100', 'Fuel', 'expense'], ['5110', 'Tolls, border and clearing', 'expense'], ['5120', 'Driver allowances', 'expense'],
-  ['5130', 'Truck repairs and parts', 'expense'], ['5140', 'Tyres', 'expense'], ['5150', 'Hired transport', 'expense'], ['5160', 'Tracking', 'expense'],
+  ['5130', 'Truck repairs and parts', 'expense'], ['5140', 'Tyres', 'expense'], ['5150', 'Hired transport', 'expense'], ['5160', 'Tracking', 'expense'], ['5200', 'Other job costs', 'expense'],
   ['6000', 'Salaries and wages', 'expense'], ['6010', 'NAPSA, company share', 'expense'], ['6020', 'NHIMA, company share', 'expense'], ['6030', 'Skills levy', 'expense'], ['6040', "Workers' compensation", 'expense'],
   ['6100', 'Rent', 'expense'], ['6110', 'Utilities and internet', 'expense'], ['6120', 'Office', 'expense'], ['6130', 'Travel', 'expense'], ['6140', 'Bank charges', 'expense'],
   ['6150', 'Insurance and licences', 'expense'], ['6160', 'Professional fees', 'expense'], ['6190', 'Other expenses', 'expense'], ['6200', 'Interest on loans', 'expense'], ['6300', 'Depreciation', 'expense']
@@ -27,7 +27,7 @@ BK.acc = code => BK.accounts().find(a => a.code === code) || { code, name: 'Acco
 BK.TYPES = { asset: 'Assets', liability: 'Liabilities', equity: 'Owners', income: 'Income', expense: 'Expenses' };
 const debitSide = t => t === 'asset' || t === 'expense';
 
-const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120' };
+const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
 const SALES = { Logistics: '4000', Supply: '4010', Projects: '4020' };
 const PKEY = { zra: '2200', sdl: '2230', napsa: '2210', nhima: '2220', wcf: '2240' };
 const cashAcc = how => (/cash/i.test(how || '') ? '1000' : /mobile|airtel|mtn|zamtel/i.test(how || '') ? '1020' : '1010');
@@ -49,6 +49,7 @@ BK.entries = () => {
   D.expenses.filter(e => e.cat !== 'Loan repayments').forEach(e => {
     const amt = n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
     let dr = EXP[e.cat] || '6190';
+    if (e.kind === 'job' && dr >= '6000') dr = '5200'; // a job cost belongs with the cost of the work
     if (e.payroll) dr = e.pkey ? (e.pkey.startsWith('p_') ? '2300' : PKEY[e.pkey] || '2200') : e.cat === 'Salaries' ? '2300' : /napsa/i.test(e.payee) ? '2210' : /nhima/i.test(e.payee) ? '2220' : /skills/i.test(e.payee) ? '2230' : /compensation/i.test(e.payee) ? '2240' : '2200';
     add(e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
   });
