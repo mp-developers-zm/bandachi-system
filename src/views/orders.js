@@ -116,6 +116,20 @@ const thumbs = (el, files) => files.forEach((f, i) => {
   else { const s = B.fileSrc?.(f); if (s) img.src = s; }
 });
 
+// what we are buying from suppliers for this order, the old prices, and the expected profit
+const buying = o => {
+  if (!B.prices) return '';
+  const sq = B.D.squotes.filter(q => q.order === o.id), po = B.D.pos.filter(p => p.order === o.id);
+  const cost = (o.lines || []).map(l => { const p = po.flatMap(x => x.lines || []).find(x => (x.product && x.product === l.product) || String(x.desc || '').toLowerCase() === String(l.desc || '').toLowerCase()); const last = B.prices.last(l.desc, l.product); return { l, each: p ? B.n(p.cost) : last?.price, last }; });
+  const known = cost.filter(c => c.each > 0), sale = C.totals({ lines: o.lines || [], vat: false }).total, buy = known.reduce((s, c) => s + B.n(c.l.qty) * c.each, 0);
+  const money = B.isAdmin() || B.sees('money');
+  return `<h4 class="fsec" style="margin:20px 0 8px">Buying for this order</h4>
+    ${U.table([{ l: 'Item', v: c => `<b>${E(c.l.desc)}</b>` }, { l: 'We sell at', r: 1, v: c => B.money(c.l.price) }, { l: 'Last bought at', r: 1, v: c => c.last ? `${B.money(c.last.price)}<span class="sub">${E(B.name('suppliers', c.last.supplier))} · ${B.d(c.last.date)}</span>` : '<span class="muted">No price yet</span>' }], cost, '')}
+    ${money && known.length ? `<p class="note ${sale - buy < 0 ? 'bad' : ''}" style="margin-top:10px">Expected profit: <b>${B.money(sale - buy)}</b> on ${known.length === cost.length ? 'all items' : `${known.length} of ${cost.length} items`} (selling ${B.money(sale)}, buying about ${B.money(buy)} before VAT).</p>` : ''}
+    <div class="list" style="margin-top:10px">${sq.map(q => `<button class="li osq" data-id="${E(q.id)}"><span class="ic">${B.ic('quote')}</span><span class="t"><b>Quotation from ${E(B.name('suppliers', q.supplier))}</b><span>${E(q.ref || q.no)} · ${B.d(q.date)} · ${E(q.status)}</span></span></button>`).join('')}${po.map(p => `<button class="li opo" data-id="${E(p.id)}"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(p.no)} to ${E(B.name('suppliers', p.supplier))}</b><span>${B.d(p.date)} · ${E(p.status)}</span></span></button>`).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm brq">${B.ic('plus')}Record a supplier quotation</button><button class="btn sm bpo">${B.ic('cart')}Order from a supplier</button></div>`;
+};
+
 // look at one order
 O.open = (id, after = () => {}) => {
   const o = B.get('orders', id); if (!o) return;
@@ -132,6 +146,7 @@ O.open = (id, after = () => {}) => {
     <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
     <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
     <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>
+    ${buying(o)}
     <h4 class="fsec" style="margin:20px 0 8px">History and notes</h4>
     <div class="otl">${[...(o.log || [])].reverse().map(x => `<div class="oti"><b>${E(x.t)}</b><span class="muted">${E(who(x.by))} · ${B.dt ? B.dt(x.at) : B.d(x.at.slice(0, 10))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
     <div class="onote" style="display:flex;gap:8px;margin-top:10px"><input class="onote-t" placeholder="Add a note, e.g. Client called to confirm" style="flex:1"><button class="btn onote-b">Add note</button></div>`;
@@ -148,6 +163,11 @@ O.open = (id, after = () => {}) => {
   const el = sh.el;
   thumbs(el, files);
   U.$('.more-b', el).onclick = e => U.menu(e.currentTarget, acts);
+  const blines = () => (o.lines || []).map(l => ({ desc: l.desc, product: l.product, qty: l.qty, price: B.prices.last(l.desc, l.product)?.price, cost: B.prices.last(l.desc, l.product)?.price }));
+  const back = () => { after(); O.open(o.id, after); };
+  U.$('.brq', el)?.addEventListener('click', () => { sh.close(); B.squoteEdit({ order: o.id, lines: blines() }, back); });
+  U.$('.bpo', el)?.addEventListener('click', () => { sh.close(); B.poEdit({ order: o.id, lines: blines() }, back); });
+  el.addEventListener('click', e => { const q = e.target.closest('.osq'), p = e.target.closest('.opo'); if (q) { sh.close(); B.squoteOpen(q.dataset.id, back); } if (p) { sh.close(); B.openPO(p.dataset.id, back); } });
   el.addEventListener('click', e => { const b = e.target.closest('.ogp, .ogd'); if (b) { const f = files[+b.dataset.f]; B.viewFile(f, f.name || 'File'); } });
   // files added here are saved on the order straight away
   const hid = U.$('[data-att] input[type=hidden]', el);

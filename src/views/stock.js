@@ -29,12 +29,12 @@ const editPO = (rec, again) => {
     B.put('pos', o); B.log(`Purchase order ${o.no} saved`); sh.close(); again(); openPO(o.id, again);
   };
 };
-const openPO = (id, again) => {
+const openPO = B.openPO = (id, again = () => {}) => {
   const p = B.get('pos', id), html = B.doc('po', p);
   const sh = U.sheet({ title: `${p.no} · ${p.status}`, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn pr">${B.ic('print')}Print or PDF</button>${p.status === 'Draft' ? '<button class="btn dark st">Mark as ordered</button>' : p.status === 'Ordered' ? '<button class="btn pri rc">Goods received</button>' : ''}` });
   requestAnimationFrame(() => B.fitDoc(U.$('.docwrap', sh.el)));
   U.$('.pr', sh.el).onclick = () => B.print(html);
-  U.$('.ed', sh.el).onclick = () => { sh.close(); editPO(p, again); };
+  U.$('.ed', sh.el).onclick = () => { sh.close(); B.poEdit(p, again); };
   const st = U.$('.st', sh.el); if (st) st.onclick = () => { p.status = 'Ordered'; B.save(); B.log(`${p.no} ordered`); sh.close(); again(); };
   const rc = U.$('.rc', sh.el); if (rc) rc.onclick = () => { p.lines.forEach(l => { const pr = B.get('products', l.product); if (pr) { pr.stock = B.n(pr.stock) + B.n(l.qty); pr.cost = l.cost || pr.cost; } }); p.status = 'Received'; p.received = B.today(); B.save(); B.log(`${p.no} received, stock updated`); sh.close(); again(); U.success('Stock updated', `${p.lines.length} items added to the store.`); };
 };
