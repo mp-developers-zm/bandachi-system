@@ -5649,12 +5649,14 @@ B.views.expenses = (root, arg) => {
   if (arg === 'new') B.expenseSheet({}, again);
 };
 
-// full cost of a month: expenses (minus payroll payments already counted below), trip running costs and payroll
+// business expenses of a month (payroll payments are counted with payroll); shown beside profit, not taken off it
+const expOf = (m, div) => B.round(B.D.expenses.filter(e => B.month(e.date) === m && !e.payroll && (!div || e.division === div)).reduce((s, e) => s + B.n(e.amount), 0));
+// what the work itself cost: trip running costs, goods received from suppliers and payroll. Profit is sales less these.
 const costOf = (m, div) => {
-  const ex = B.D.expenses.filter(e => B.month(e.date) === m && !e.payroll && (!div || e.division === div)).reduce((s, e) => s + B.n(e.amount), 0);
   const trips = !div || div === 'Logistics' ? B.D.trips.filter(t => B.month(t.depart) === m).reduce((s, t) => s + C.tripCost(t), 0) : 0;
+  const goods = !div || div === 'Supply' ? B.D.pos.filter(p => p.status === 'Received' && B.month(p.received || p.date) === m).reduce((s, p) => s + (p.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.cost), 0), 0) : 0;
   const pay = !div || div === 'Admin' ? B.D.payroll.filter(r => r.month === m).reduce((s, r) => s + r.lines.reduce((t, l) => t + B.n(l.cost), 0), 0) : 0;
-  return B.round(ex + trips + pay);
+  return B.round(trips + goods + pay);
 };
 let rt = 'profit';
 B.views.reports = root => {
@@ -5662,10 +5664,10 @@ B.views.reports = root => {
   if (!B.sees('finance')) { root.innerHTML = U.band({ title: 'Reports', sub: 'Company finance is hidden for your account. Ask the admin to approve it if your work needs it.' }); return; }
   let body = '';
   if (rt === 'profit') {
-    const rows = months.map(m => ({ id: m, m, inc: C.revenue(m), out: costOf(m) }));
-    body = U.table([{ l: 'Month', v: r => `<b>${B.monthName(r.m)}</b>` }, { l: 'Sales', r: 1, v: r => B.money(r.inc, 0) }, { l: 'Costs', r: 1, v: r => B.money(r.out, 0) }, { l: 'Profit', r: 1, v: r => `<b class="${r.inc - r.out < 0 ? 'neg' : ''}">${B.money(r.inc - r.out, 0)}</b>` }], rows)
-      + `<h3 style="margin-top:22px">This month by division</h3>` + U.table([{ l: 'Division', v: r => `<b>${r.id}</b>` }, { l: 'Sales', r: 1, v: r => B.money(r.inc, 0) }, { l: 'Costs', r: 1, v: r => B.money(r.out, 0) }, { l: 'Profit', r: 1, v: r => B.money(r.inc - r.out, 0) }], DIVS.map(d => ({ id: d, inc: C.revenue(months.at(-1), d), out: costOf(months.at(-1), d) })))
-      + `<p class="muted" style="font-size:12.5px">Costs include expenses, trip fuel, allowances and tolls, and payroll with the company's contributions. Sales exclude VAT.</p>`;
+    const rows = months.map(m => ({ id: m, m, inc: C.revenue(m), out: costOf(m), ex: expOf(m) }));
+    body = U.table([{ l: 'Month', v: r => `<b>${B.monthName(r.m)}</b>` }, { l: 'Sales', r: 1, v: r => B.money(r.inc, 0) }, { l: 'Cost of the work', r: 1, v: r => B.money(r.out, 0) }, { l: 'Profit', r: 1, v: r => `<b class="${r.inc - r.out < 0 ? 'neg' : ''}">${B.money(r.inc - r.out, 0)}</b>` }, { l: 'Business expenses', r: 1, v: r => `<span class="muted">${B.money(r.ex, 0)}</span>` }], rows)
+      + `<h3 style="margin-top:22px">This month by division</h3>` + U.table([{ l: 'Division', v: r => `<b>${r.id}</b>` }, { l: 'Sales', r: 1, v: r => B.money(r.inc, 0) }, { l: 'Cost of the work', r: 1, v: r => B.money(r.out, 0) }, { l: 'Profit', r: 1, v: r => B.money(r.inc - r.out, 0) }, { l: 'Business expenses', r: 1, v: r => `<span class="muted">${B.money(r.ex, 0)}</span>` }], DIVS.map(d => ({ id: d, inc: C.revenue(months.at(-1), d), out: costOf(months.at(-1), d), ex: expOf(months.at(-1), d) })))
+      + `<p class="muted" style="font-size:12.5px">Profit is sales less the cost of the work: trip fuel, allowances and tolls, goods received from suppliers, and payroll with the company's contributions. Business expenses are listed beside it and are not taken off the profit. Sales exclude VAT.</p>`;
   }
   if (rt === 'owed') {
     const age = {}; B.D.invoices.filter(i => !i.void && C.balance(i) > 0.005).forEach(i => { const late = -B.daysTo(i.due), a = (age[i.client] = age[i.client] || [0, 0, 0, 0]); a[late <= 0 ? 0 : late <= 30 ? 1 : late <= 60 ? 2 : 3] += C.balance(i); });
@@ -5675,7 +5677,7 @@ B.views.reports = root => {
     const rows = months.map(m => { const iv = B.D.invoices.filter(i => !i.void && i.vat && B.month(i.date) === m); return { id: m, m, n: iv.length, sales: iv.reduce((s, i) => s + C.totals(i).sub, 0), vat: iv.reduce((s, i) => s + C.totals(i).vat, 0) }; });
     body = U.table([{ l: 'Month', v: r => `<b>${B.monthName(r.m)}</b>` }, { l: 'VAT invoices', r: 1, v: r => String(r.n) }, { l: 'Sales before VAT', r: 1, v: r => B.money(r.sales, 0) }, { l: `VAT charged (${B.D.settings.vatRate}%)`, r: 1, v: r => `<b>${B.money(r.vat)}</b>` }], rows) + `<p class="muted" style="font-size:12.5px">This is VAT on Bandachi's sales. VAT paid on purchases can be claimed back, so the return to ZRA may be lower. ZRA expects the return and payment by the 18th of the next month.</p>`;
   }
-  root.innerHTML = U.band({ title: 'Reports', sub: 'Profit by month and division, who owes Bandachi and for how long, and VAT for the ZRA return.', figs: [{ l: 'Sales this month', v: B.kshort(C.revenue(months.at(-1))) }, { l: 'Costs this month', v: B.kshort(costOf(months.at(-1))) }, { l: 'Owed to Bandachi', v: B.kshort(C.owed()), hot: true }] })
+  root.innerHTML = U.band({ title: 'Reports', sub: 'Profit by month and division, who owes Bandachi and for how long, and VAT for the ZRA return.', figs: [{ l: 'Sales this month', v: B.kshort(C.revenue(months.at(-1))) }, { l: 'Profit this month', v: B.kshort(C.revenue(months.at(-1)) - costOf(months.at(-1))) }, { l: 'Business expenses this month', v: B.kshort(expOf(months.at(-1))) }, { l: 'Owed to Bandachi', v: B.kshort(C.owed()), hot: true }] })
     + `<div class="content"><div class="card"><div class="tools">${U.tabs([['profit', 'Profit'], ['owed', 'Money owed to us'], ['vat', 'VAT']], rt)}</div>${body}</div></div>`;
   U.bindTabs(root, k => { rt = k; again(); });
 };
