@@ -1232,6 +1232,23 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 .fxk{position:absolute;left:2px;top:100%;margin-top:2px;font-size:11px;color:var(--muted,#667);white-space:nowrap;cursor:pointer;text-decoration:underline dotted;z-index:1}
 .f:has(.fxk:not([hidden])){margin-bottom:14px}
 .lrow:has(.fxk:not([hidden])){margin-bottom:16px}
+
+/* job costs on orders */
+.jc-lines{display:grid;gap:10px}
+.jcl{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1.5fr) 70px 130px 104px 34px;gap:4px 8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+.jcl input,.jcl select{width:100%;min-height:42px;font-size:15px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:8px 10px}
+.jcl input:focus,.jcl select:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 18%,transparent)}
+.jcl input[readonly],.jcl select:disabled{opacity:.7}
+.jcl .jt{text-align:right;font-size:14px}.jcl>span svg{width:18px;height:18px;color:var(--ok)}
+.jcl .jh{grid-column:1/-1;font-size:12px}
+.jc-up{color:var(--bad)}.jc-dn{color:var(--ok)}
+.jc-profit{display:grid;gap:3px}.jc-profit b{font-size:16px}
+.jc-profit.good{background:color-mix(in srgb,var(--ok) 12%,var(--card))}.jc-profit.good b{color:var(--ok)}
+.jc-profit.bad{background:color-mix(in srgb,var(--bad) 12%,var(--card))}.jc-profit.bad b{color:var(--bad)}
+.jcv{flex-wrap:wrap}.jcv .t span{display:block}
+@media(max-width:600px){.jcl{grid-template-columns:70px minmax(0,1fr) auto 34px}.jcl .jd{grid-column:1/-2;grid-row:1}.jcl .jrm,.jcl>span:not(.fxw){grid-column:-2/-1;grid-row:1}.jcl .js{grid-column:1/-1}.jcl .jt{grid-column:3/-1}}
+.jc-card{width:100%;border:1px solid var(--line);border-radius:14px;background:var(--soft);padding:12px;text-align:left;cursor:pointer;color:inherit;font:inherit}
+@media(max-width:600px){.jca{flex-wrap:wrap}.jca .t{flex:1 1 calc(100% - 60px)}.jca .btn{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -1266,7 +1283,7 @@ B.month = s => String(s || '').slice(0, 7);
 B.monthName = m => { const [y, mo] = m.split('-').map(Number); return `${MONL[mo - 1]} ${y}`; };
 B.initials = s => String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'orders', 'squotes', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'files'];
+const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'orders', 'jobcosts', 'squotes', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'files'];
 B.COLLS = COLLS;
 let mem = null;
 // saving goes through the offline sync (core/sync): this device first, then the shared system when online
@@ -1381,6 +1398,8 @@ M.three = (c, base, mine, theirs, mAt, tAt) => {
   if (mine == null && theirs == null) return { out: null, clashes: [] };
   if (mine == null) return { out: theirs, clashes: [{ path: '', kind: 'restored' }] };
   if (theirs == null) return { out: mine, clashes: [{ path: '', kind: 'kept' }] };
+  // a job cost page made here with no costs in it never replaces the one others already filled in
+  if (c === 'jobcosts' && base == null && mine.status === 'To cost' && !(mine.lines || []).some(l => l.cost)) return { out: theirs, clashes: [] };
   return { out: val(c, base, mine, theirs, ctx, ''), clashes: ctx.clashes };
 };
 
@@ -1440,6 +1459,9 @@ S.boot = async () => {
   try { [state, m] = await Promise.race([Promise.all([IDB.get('state'), IDB.get('meta')]), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]); } catch { useIdb = false; }
   if (!state) { state = LS.get(B.KEY); if (!useIdb) m = LS.get(B.KEY + '-sync'); }
   if (m) meta = Object.assign(meta, m);
+  // a newer version keeps more kinds of record: fetch everything once, so records skipped by the old version arrive
+  if (m && meta.colls !== B.COLLS.length) { meta.cursor = ''; meta.cursors = {}; }
+  meta.colls = B.COLLS.length;
   S.conflicts = meta.conflicts; S.lastSync = meta.lastSync;
   S.preloaded = state;
   return state;
@@ -1511,7 +1533,7 @@ S.attachRef = (k, data, ref) => {
 B.fileSrc = f => (f?.data ? f.data : f?.ref ? '/_blob/' + encodeURIComponent(f.ref) : '');
 
 const label = (c, r) => { if (!r) return ''; const t = r.no || r.name || r.title || r.reg || r.subject || (r.text && String(r.text).slice(0, 40)) || r.date || r.id; return String(t); };
-const NAMES = { quotes: 'Quotation', invoices: 'Invoice', payments: 'Receipt', trips: 'Trip', clients: 'Client', staff: 'Staff', users: 'User', settings: 'Settings', tenders: 'Tender', projects: 'Project', expenses: 'Expense', jobs: 'Task', trucks: 'Truck', products: 'Stock item', enquiries: 'Enquiry', letters: 'Letter', runs: 'Congo run', hires: 'Hired truck', rfqs: 'Price request', inspections: 'Truck check', claims: 'Claim', petty: 'Petty cash', banklines: 'Bank line', incidents: 'Incident', equipment: 'Equipment' };
+const NAMES = { quotes: 'Quotation', invoices: 'Invoice', payments: 'Receipt', trips: 'Trip', clients: 'Client', staff: 'Staff', users: 'User', settings: 'Settings', tenders: 'Tender', projects: 'Project', expenses: 'Expense', jobs: 'Task', trucks: 'Truck', products: 'Stock item', enquiries: 'Enquiry', letters: 'Letter', runs: 'Congo run', hires: 'Hired truck', rfqs: 'Price request', inspections: 'Truck check', claims: 'Claim', petty: 'Petty cash', banklines: 'Bank line', incidents: 'Incident', equipment: 'Equipment', jobcosts: 'Job cost' };
 S.what = c => NAMES[c] || (c[0].toUpperCase() + c.slice(1));
 const note = (e, x, clashes, rec) => {
   clashes.forEach(cl => S.conflicts.unshift({ id: B.uid(), k: e.k, c: e.c, title: `${S.what(e.c)} ${label(e.c, rec)}`.trim(), path: cl.path, kind: cl.kind || 'field', mine: cl.mine, theirs: cl.theirs, kept: cl.kept, by: x.by || '', at: new Date().toISOString() }));
@@ -2316,9 +2338,9 @@ B.checks = () => {
   const byCat = {};
   D.expenses.forEach(e => (byCat[e.cat] = byCat[e.cat] || []).push(B.n(e.amount)));
   D.expenses.forEach(e => {
-    if (!e.receipt && !e.rphoto) add('warn', 'Expenses', `No receipt for ${B.money(e.amount)} · ${e.cat}`, `${e.payee || 'Unknown payee'}, ${B.d(e.date)}. Attach or note the receipt number.`, '#expenses', e.id);
+    if (!e.receipt && !e.rphoto && !e.tobuy && !(e.jc && e.files?.length)) add('warn', 'Expenses', `No receipt for ${B.money(e.amount)} · ${e.cat}`, `${e.payee || 'Unknown payee'}, ${B.d(e.date)}. Attach or note the receipt number.`, '#expenses', e.id);
     const list = byCat[e.cat], avg = list.reduce((s, v) => s + v, 0) / list.length;
-    if (list.length >= 4 && B.n(e.amount) > avg * 2.5) add('warn', 'Expenses', `Unusually large ${e.cat.toLowerCase()} expense`, `${B.money(e.amount)} on ${B.d(e.date)}, about ${Math.round(B.n(e.amount) / avg)} times the usual amount.`, '#expenses', e.id);
+    if (!e.jc && list.length >= 4 && B.n(e.amount) > avg * 2.5) add('warn', 'Expenses', `Unusually large ${e.cat.toLowerCase()} expense`, `${B.money(e.amount)} on ${B.d(e.date)}, about ${Math.round(B.n(e.amount) / avg)} times the usual amount.`, '#expenses', e.id);
     if (!B.n(e.amount)) add('bad', 'Expenses', 'Expense with no amount', `${e.cat}, ${B.d(e.date)}.`, '#expenses', e.id);
   });
   const dup = {};
@@ -3291,10 +3313,10 @@ X.forecast = (count = 8) => {
   B.D.claims.filter(c => c.status === 'Approved').forEach(c => put('out', T, n(c.amount), `Claim ${c.no} · ${B.name('users', c.by)}`));
   // everyday running costs: the weekly average of the last 90 days, leaving out loans, salaries and job materials
   const since = B.addDays(T, -90), spent = re => B.D.expenses.filter(e => e.date >= since && e.date <= T && re.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
-  const running = B.D.expenses.filter(e => e.date >= since && e.date <= T && !/loan|salar|payroll|material|stock|purchase/i.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
+  const running = B.D.expenses.filter(e => e.date >= since && e.date <= T && !/loan|salar|payroll|material|stock|purchase|goods/i.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
   if (running > 0) rows.forEach(w => w.out.push({ what: 'Running costs (weekly average)', amount: r(running), date: w.f, sure: false }));
   // from week 5, after today's invoices are due: new work at the usual pace, with the materials it uses
-  const takings = B.D.payments.filter(p => p.date >= since && p.date <= T).reduce((t, p) => t + n(p.amount), 0) / 13, mats = spent(/material|stock|purchase/i);
+  const takings = B.D.payments.filter(p => p.date >= since && p.date <= T).reduce((t, p) => t + n(p.amount), 0) / 13, mats = spent(/material|stock|purchase|goods/i);
   rows.slice(4).forEach(w => { if (takings > 0) w.in.push({ what: 'New work at the usual pace (estimate)', amount: r(takings), date: w.f, sure: false }); if (mats > 0) w.out.push({ what: 'Materials for new work (estimate)', amount: r(mats), date: w.f, sure: false }); });
   let bal = n(B.D.settings.cashNow);
   rows.forEach(w => { w.inT = r(w.in.reduce((t, x) => t + x.amount, 0)); w.outT = r(w.out.reduce((t, x) => t + x.amount, 0)); bal = r(bal + w.inT - w.outT); w.bal = bal; });
@@ -3508,7 +3530,7 @@ BK.acc = code => BK.accounts().find(a => a.code === code) || { code, name: 'Acco
 BK.TYPES = { asset: 'Assets', liability: 'Liabilities', equity: 'Owners', income: 'Income', expense: 'Expenses' };
 const debitSide = t => t === 'asset' || t === 'expense';
 
-const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
+const EXP = { 'Goods for orders': '5000', Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
 const SALES = { Logistics: '4000', Supply: '4010', Projects: '4020' };
 const PKEY = { zra: '2200', sdl: '2230', napsa: '2210', nhima: '2220', wcf: '2240' };
 const cashAcc = how => (/cash/i.test(how || '') ? '1000' : /mobile|airtel|mtn|zamtel/i.test(how || '') ? '1020' : '1010');
@@ -3520,7 +3542,7 @@ BK.entries = () => {
   const D = B.D, C = B.calc, out = [], add = (date, ref, what, src, id, lines) => { lines = lines.filter(l => r(n(l.dr)) || r(n(l.cr))); if (lines.length && date) out.push({ date, ref, what, src, id, lines }); };
   const pettyClaims = new Set(D.petty.filter(p => p.claim).map(p => p.claim));
   D.invoices.filter(i => !i.void).forEach(i => {
-    const t = C.totals(i), cogs = r((i.lines || []).reduce((s, l) => { const p = l.product && B.get('products', l.product); return s + (p ? n(l.qty) * n(p.cost) : 0); }, 0));
+    const t = C.totals(i), cogs = r((i.lines || []).reduce((s, l) => { const p = l.product && B.get('products', l.product); return s + (p ? Math.max(0, n(l.qty) - B.jobcost.bought(i.order, l.product)) * n(p.cost) : 0); }, 0));
     add(i.date, i.no, `Invoice to ${B.name('clients', i.client)}`, 'invoices', i.id, [{ acc: '1100', dr: t.total }, { acc: SALES[i.division] || '4000', cr: t.sub }, { acc: '2100', cr: t.vat }, { acc: '5000', dr: cogs }, { acc: '1200', cr: cogs }]);
   });
   (D.cnotes || []).forEach(c => { const iv = B.get('invoices', c.invoice) || {}, sub = n(c.amount), vat = c.vat ? r(sub * VAT() / 100) : 0;
@@ -3528,12 +3550,13 @@ BK.entries = () => {
   D.payments.forEach(p => { const iv = B.get('invoices', p.invoice) || {}, wht = n(p.wht);
     add(p.date, p.no, `Receipt from ${B.name('clients', iv.client)}`, 'payments', p.id, [{ acc: cashAcc(p.method), dr: n(p.amount) }, { acc: '1350', dr: wht }, { acc: '1100', cr: r(n(p.amount) + wht) }]); });
   D.expenses.filter(e => e.cat !== 'Loan repayments').forEach(e => {
-    const amt = n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
+    // a job cost reaches the books when the goods are paid for, not when it is approved
+    const amt = e.jc && e.tobuy ? n(e.paidAmt) : n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
     let dr = EXP[e.cat] || '6190';
     // a job cost belongs with the cost of the work; a company expense never lowers the profit from the work
     if (!e.payroll) { if (e.kind === 'job') { if (dr >= '6000') dr = '5200'; } else if (dr < '6000') dr = /Fuel|Repairs|Parts|Tyres|Hired|Tracking/.test(e.cat || '') ? '6170' : '6190'; }
     if (e.payroll) dr = e.pkey ? (e.pkey.startsWith('p_') ? '2300' : PKEY[e.pkey] || '2200') : e.cat === 'Salaries' ? '2300' : /napsa/i.test(e.payee) ? '2210' : /nhima/i.test(e.payee) ? '2220' : /skills/i.test(e.payee) ? '2230' : /compensation/i.test(e.payee) ? '2240' : '2200';
-    add(e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
+    add((e.jc && e.paidOn) || e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
   });
   D.petty.filter(p => p.kind === 'in').forEach(p => add(p.date, 'Petty cash', p.what || 'Petty cash top-up', 'petty', p.id, [{ acc: '1030', dr: n(p.amount) }, { acc: '1010', cr: n(p.amount) }]));
   D.payroll.forEach(run => { const L = run.lines || [], s = f => r(L.reduce((t, l) => t + n(f(l)), 0));
@@ -3542,7 +3565,7 @@ BK.entries = () => {
       { acc: '2200', cr: s(l => l.paye) }, { acc: '2210', cr: s(l => n(l.napsa) + n(l.er?.napsa)) }, { acc: '2220', cr: s(l => n(l.nhima) + n(l.er?.nhima)) }, { acc: '2230', cr: s(l => l.er?.sdl) }, { acc: '2240', cr: s(l => l.er?.wcf) }, { acc: '2300', cr: s(l => l.net) }]); });
   D.loans.forEach(l => { add(l.start, l.account || 'Loan', `Loan from ${l.lender}`, 'loans', l.id, [{ acc: l.asset ? '1500' : '1010', dr: n(l.principal) }, { acc: '2400', cr: n(l.principal) }]);
     (l.pays || []).forEach((p, k) => add(p.date, l.account || 'Loan', `Loan payment to ${l.lender}`, 'loans', l.id + ':' + k, [{ acc: '2400', dr: n(p.principal) }, { acc: '6200', dr: n(p.interest) }, { acc: '1010', cr: r(n(p.principal) + n(p.interest)) }])); });
-  D.pos.filter(p => ['Received', 'Paid'].includes(p.status)).forEach(p => { const t = r((p.lines || []).reduce((s, l) => s + n(l.qty) * n(l.cost), 0));
+  D.pos.filter(p => ['Received', 'Paid'].includes(p.status) && !B.jobcost.covers(p.order, true)).forEach(p => { const t = r((p.lines || []).reduce((s, l) => s + n(l.qty) * n(l.cost), 0));
     add(p.received || p.date, p.no, `Stock from ${B.name('suppliers', p.supplier)}`, 'pos', p.id, [{ acc: '1200', dr: t }, { acc: '2000', cr: t }]); });
   (D.dnotes || []).forEach(d => { const sub = n(d.amount), vat = d.vat ? r(sub * VAT() / 100) : 0;
     add(d.date, d.no, `Debit note to ${B.name('suppliers', d.supplier)}`, 'dnotes', d.id, [{ acc: '2000', dr: r(sub + vat) }, { acc: d.acc || '1200', cr: sub }, { acc: '1300', cr: vat }]); });
@@ -3965,7 +3988,7 @@ B.views.approvals = (root) => {
   const list = A.waiting().sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const recent = [...B.D.approvals].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
   root.innerHTML = ui.band({ title: 'Approvals', sub: 'Documents are drafts until you approve them. Approving puts your signature on them and lets staff print or save them as a PDF.', acts: `<button class="btn white sig-edit">${B.ic('edit')}${sig() ? 'My signature' : 'Add my signature'}</button>`,
-    figs: [{ l: 'Waiting', v: String(list.length), hot: list.length > 0 }, { l: 'Approved', v: String(B.D.approvals.length) }] }) + `
+    figs: [{ l: 'Waiting', v: String(list.length + B.jobcost.waiting().length), hot: list.length + B.jobcost.waiting().length > 0 }, { l: 'Approved', v: String(B.D.approvals.length) }] }) + `
   <div class="content"><div class="card"><header><h2>Waiting for you</h2></header>${list.length ? `<div class="list">${list.map(q => `<div class="li"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(A.titleOf(q.key))}</b><span>Asked by ${E(B.name('users', q.by) || 'staff')} · ${E(B.d(String(q.at || '').slice(0, 10)))}</span></span><button class="btn sm ghost ap-see" data-k="${E(q.key)}">Look</button><button class="btn sm dark ap-ok" data-k="${E(q.key)}">${B.ic('check')}Approve</button></div>`).join('')}</div>` : '<p class="muted">Nothing waiting. New documents show here when staff open them.</p>'}</div>
   <div class="card"><header><h2>Approved lately</h2></header>${recent.length ? `<div class="list">${recent.map(a => `<div class="li"><span class="ic ok">${B.ic('check')}</span><span class="t"><b>${E(A.titleOf(a.key))}</b><span>${E(B.d(String(a.at || '').slice(0, 10)))}</span></span><button class="btn sm ghost ap-see" data-k="${E(a.key)}">Look</button></div>`).join('')}</div>` : '<p class="muted">None yet.</p>'}</div></div>`;
   A.bindSigPanel(root, again);
@@ -3975,6 +3998,116 @@ B.views.approvals = (root) => {
 // Needs attention counts the waiting ones for the admin
 const alerts = B.calc?.alerts;
 if (alerts) B.calc.alerts = () => { const a = alerts(); const n = B.isAdmin() ? A.waiting().length : 0; if (n) a.unshift({ k: 'warn', ic: 'doc', t: `${n} ${n === 1 ? 'document' : 'documents'} to approve`, s: 'Staff are waiting to print them', go: '#approvals' }); return a; };
+})();
+
+/* core/jobcost */
+(()=>{
+/* Job costs: what we will pay to get the things on a client order.
+   Each order has one job cost record. Staff put in the costs and send them; only the admin approves (the server
+   checks this too). Approved costs go to Job costs in Money, one expense for each supplier, and follow the real
+   price once something is marked as bought. The record never holds the client's selling prices, so staff who may
+   not open orders can still put in costs. */
+const J = (B.jobcost = {});
+const n = B.n, r = B.round;
+
+J.id = order => 'jc_' + order;
+J.of = order => B.get('jobcosts', J.id(order));
+J.canSee = () => B.isAdmin() || B.can('quotes') || B.can('stock');
+J.amount = l => r(n(l.qty) * n(l.cost));
+J.total = jc => r((jc?.lines || []).reduce((s, l) => s + J.amount(l), 0));
+J.got = (jc, l) => jc?.bought?.[l.id];
+J.paid = jc => r((jc?.lines || []).reduce((s, l) => s + n(J.got(jc, l)?.paid), 0));
+// what it comes to now: the real price for what is bought, the approved cost for the rest
+J.now = jc => r((jc?.lines || []).reduce((s, l) => s + (J.got(jc, l) ? n(J.got(jc, l).paid) : J.amount(l)), 0));
+J.left = jc => (jc?.lines || []).filter(l => !J.got(jc, l));
+J.started = jc => (jc?.lines || []).some(l => n(l.cost) > 0) || Object.keys(jc?.bought || {}).length > 0;
+J.supplier = l => (l.supplier && B.get('suppliers', l.supplier)?.name) || 'Supplier not chosen yet';
+// the step it is at: [name, colour]
+J.step = jc => {
+  if (!jc || jc.status === 'To cost') return jc?.cancelled ? ['Cancelled', ''] : ['Costs needed', ''];
+  if (jc.cancelled) return ['Cancelled', ''];
+  if (jc.status === 'Waiting') return ['Waiting for approval', 'warn'];
+  if (jc.status === 'Sent back') return ['Sent back', 'bad'];
+  const left = J.left(jc).length, all = jc.lines.length;
+  return !left ? ['Bought', 'ok'] : left < all ? [`Bought ${all - left} of ${all}`, 'ok'] : ['Approved to buy', 'ok'];
+};
+J.note = (jc, t) => { (jc.log = jc.log || []).push({ id: B.uid(), at: new Date().toISOString(), by: B.session || '', t }); };
+J.save = jc => { B.put('jobcosts', jc); J.post(jc); B.badges?.(); };
+
+// every order gets its job cost page: the items and quantities only, no selling prices. Admin's device does this,
+// because only the admin holds the orders.
+J.ensure = o => {
+  if (!B.isAdmin() || !o?.id) return null;
+  const was = J.of(o.id), sig = JSON.stringify((o.lines || []).map(l => [l.desc, l.detail || '', n(l.qty)]));
+  const jc = was ? structuredClone(was) : { id: J.id(o.id), made: Date.now(), order: o.id, status: 'To cost', bought: {}, log: [] };
+  Object.assign(jc, { no: o.no, client: o.client || '', title: o.title || '', need: o.need || '', division: o.division || 'Supply', cancelled: o.status === 'Cancelled' });
+  if (jc.osig !== sig) {
+    if (!was || (jc.status === 'To cost' && !J.started(jc))) jc.lines = (o.lines || []).filter(l => l.desc).map(l => ({ id: B.uid(), desc: l.desc, detail: l.detail || '', qty: n(l.qty) || 1, unit: l.unit || '', product: l.product || '', supplier: '', cost: '' }));
+    else jc.changed = true; // costs are already in: keep them, and say the order changed
+    jc.osig = sig;
+  }
+  if (JSON.stringify(jc) !== JSON.stringify(was)) { B.put('jobcosts', jc); J.post(jc); }
+  return J.of(o.id);
+};
+J.ensureAll = () => { if (B.isAdmin()) B.D.orders.filter(o => J.of(o.id) || !(o.status === 'Cancelled' || o.invoice || ['Invoiced', 'Approved'].includes(o.status))).forEach(J.ensure); };
+
+// steps
+J.send = jc => { jc.status = 'Waiting'; jc.sentBy = B.session || ''; jc.sentAt = new Date().toISOString(); delete jc.reason; J.note(jc, `Costs sent for approval: ${B.money(J.total(jc))}`); J.save(jc); B.log(`Job cost for ${jc.no} sent for approval`); };
+J.approve = jc => {
+  if (!B.isAdmin()) return false;
+  Object.assign(jc, { status: 'Approved', approvedBy: B.session || '', approvedAt: new Date().toISOString(), approvedTotal: J.total(jc) });
+  delete jc.reason; delete jc.changed;
+  J.note(jc, `Approved to buy: ${B.money(jc.approvedTotal)}`); J.save(jc); B.log(`Job cost for ${jc.no} approved, ${B.money(jc.approvedTotal)}`); return true;
+};
+J.sendBack = (jc, why) => { if (!B.isAdmin()) return; jc.status = 'Sent back'; jc.reason = why || ''; J.note(jc, `Sent back${why ? ': ' + why : ''}`); J.save(jc); B.log(`Job cost for ${jc.no} sent back`); };
+J.takeBack = jc => { if (!B.isAdmin()) return; jc.status = 'Waiting'; ['approvedBy', 'approvedAt', 'approvedTotal'].forEach(k => delete jc[k]); J.note(jc, 'Approval taken back'); J.save(jc); B.log(`Job cost approval for ${jc.no} taken back`); };
+J.waiting = () => B.D.jobcosts.filter(j => j.status === 'Waiting' && !j.cancelled);
+J.toCost = () => B.D.jobcosts.filter(j => ['To cost', 'Sent back'].includes(j.status) && !j.cancelled);
+// what needs the person who is signed in
+J.badge = () => (B.isAdmin() ? J.waiting().length : J.canSee() ? J.toCost().length : 0);
+
+// Money: one job cost expense for each supplier. Before approval only what is already bought counts.
+const canPost = () => B.isAdmin() || (B.can('expenses') && B.sees('finance'));
+J.post = jc => {
+  if (!canPost()) return;
+  const live = jc.status === 'Approved' && !jc.cancelled, groups = {};
+  (jc.lines || []).forEach(l => { if (J.got(jc, l) || live) (groups[l.supplier || 'none'] = groups[l.supplier || 'none'] || []).push(l); });
+  const want = {};
+  Object.entries(groups).forEach(([sup, ls]) => {
+    const got = ls.map(l => J.got(jc, l)).filter(Boolean), last = got.map(g => g.date || '').sort().at(-1) || '';
+    want[`${jc.id}_${sup}`] = {
+      jc: jc.id, kind: 'job', order: jc.order, division: jc.division || 'Supply', cat: 'Goods for orders', payee: J.supplier(ls[0]),
+      date: String(jc.approvedAt || '').slice(0, 10) || last || B.today(),
+      items: ls.map(l => { const g = J.got(jc, l); return g ? { desc: `${l.desc} (${B.fmt(l.qty, 0)})`, qty: 1, price: n(g.paid) } : { desc: l.desc, qty: n(l.qty), price: n(l.cost) }; }),
+      amount: r(ls.reduce((s, l) => s + (J.got(jc, l) ? n(J.got(jc, l).paid) : J.amount(l)), 0)),
+      tobuy: got.length < ls.length, paidAmt: r(got.reduce((s, g) => s + n(g.paid), 0)), paidOn: last,
+      receipt: [...new Set(got.map(g => g.receipt).filter(Boolean))].join(', '), method: got.at(-1)?.method || 'Bank',
+      note: `Job cost for order ${jc.no}`, jcfiles: got.flatMap(g => g.files || [])
+    };
+  });
+  Object.entries(want).forEach(([id, w]) => {
+    const was = B.get('expenses', id), sig = JSON.stringify(w); if (was?.jcv === sig) return;
+    const { jcfiles, ...rest } = w, own = (was?.files || []).filter(f => !f.jc);
+    B.put('expenses', { ...(was || { id, made: Date.now(), by: B.session || '' }), ...rest, files: [...own, ...jcfiles.map(f => ({ ...f, jc: true }))], jcv: sig });
+  });
+  B.D.expenses.filter(e => e.jc === jc.id && !want[e.id]).forEach(e => B.del('expenses', e.id));
+};
+J.postAll = () => { if (canPost()) B.D.jobcosts.forEach(J.post); };
+B.sync?.on('data', () => { if (B.me()) J.postAll(); });
+
+// so nothing is counted twice: goods received on a supply order for a client order that has job costs in Money
+J.covers = (order, paidOnly = false) => !!order && B.D.expenses.some(e => e.jc && e.order === order && (!paidOnly || n(e.paidAmt) > 0));
+// a stock item bought for one order goes to the client, not out of the store
+J.bought = (order, product) => { const jc = order && product && J.of(order); return jc ? jc.lines.filter(l => l.product === product && J.got(jc, l)).reduce((s, l) => s + n(l.qty), 0) : 0; };
+J.offShelf = (o, l) => (B.D.pos.some(p => p.order === o.id && p.status === 'Received' && (p.lines || []).some(x => x.product === l.product)) ? n(l.qty) : Math.max(0, n(l.qty) - J.bought(o.id, l.product)));
+
+// Needs attention
+const alerts = B.calc.alerts;
+B.calc.alerts = () => {
+  const a = alerts(), w = J.badge(), one = w === 1;
+  if (w) a.unshift(B.isAdmin() ? { k: 'warn', ic: 'cart', t: `${w} job ${one ? 'cost' : 'costs'} to approve`, s: 'Staff are waiting to go and buy', go: '#orders/cost' } : { k: 'warn', ic: 'cart', t: `${w} ${one ? 'order needs its' : 'orders need their'} costs`, s: 'Put in what we will pay for the items', go: '#orders/cost' });
+  return a;
+};
 })();
 
 /* views/dashboard */
@@ -4015,7 +4148,7 @@ B.views.dashboard = root => {
   const me = B.me(), first = String(me?.name || '').split(' ')[0], h = new Date().getHours();
   const hi = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const m = B.month(B.today()), fin = B.sees('finance');
-  const items = [...C.alerts().filter(a => B.can(a.go.slice(1).split('/')[0]) || B.isAdmin()), ...B.checks().filter(c => c.k === 'bad').map(c => ({ ...c, ic: 'bolt' }))];
+  const items = [...C.alerts().filter(a => B.can(a.go.slice(1).split('/')[0]) || a.go === '#orders/cost' || B.isAdmin()), ...B.checks().filter(c => c.k === 'bad').map(c => ({ ...c, ic: 'bolt' }))];
   const onRoad = B.D.trips.filter(t => ['Loading', 'In transit'].includes(t.status)).length;
   const figs = [];
   if (fin) figs.push({ l: 'Sales this month', v: B.kshort(C.revenue(m)) }, { l: 'Money received', v: B.kshort(C.cashIn(m)) }, { l: 'Owed to us', v: B.kshort(C.owed()), hot: true });
@@ -4417,7 +4550,7 @@ const O = B.orders = {};
 let tab = 'all', qs = '', side = 'client', sf = 'all';
 const KIND = { Open: 'warn', Invoiced: 'ok', Cancelled: '' };
 // orders saved before the approval step was removed (Draft, Waiting, Rejected, Approved) read as open or invoiced
-const state = o => o.status === 'Cancelled' ? 'Cancelled' : o.invoice || ['Invoiced', 'Approved'].includes(o.status) ? 'Invoiced' : 'Open';
+const state = O.state = o => o.status === 'Cancelled' ? 'Cancelled' : o.invoice || ['Invoiced', 'Approved'].includes(o.status) ? 'Invoiced' : 'Open';
 const soldAt = o => String(o.invoicedAt || o.approvedAt || '');
 const isImg = f => /^image\/(jpeg|png|webp|gif)$/.test(f?.type || '');
 const who = id => B.get('users', id)?.name || 'Someone';
@@ -4425,7 +4558,7 @@ const S = () => B.D.settings;
 
 O.late = o => !!o.need && o.need < B.today() && !o.delivered && state(o) !== 'Cancelled';
 // lines from stock asking for more than is on the shelf
-O.short = o => (o.lines || []).filter(l => l.product).map(l => ({ l, p: B.get('products', l.product) })).filter(x => x.p && B.n(x.l.qty) > B.n(x.p.stock));
+O.short = o => (o.lines || []).filter(l => l.product).map(l => ({ l, p: B.get('products', l.product) })).filter(x => x.p && B.jobcost.offShelf(o, x.l) > B.n(x.p.stock));
 const note = (o, t) => { (o.log = o.log || []).push({ at: new Date().toISOString(), by: B.session || '', t }); };
 
 const FIELDS = [
@@ -4477,7 +4610,7 @@ O.edit = (rec, after = () => {}) => {
     if (isNew) { o.no = 'ORD-' + B.pad(B.next('order'), 4); o.by = B.session || ''; note(o, 'Order made'); } else note(o, 'Order changed');
     if (memo) note(o, memo);
     o.status = state(o); delete o.reason;
-    B.put('orders', o); B.log(`Order ${o.no} saved`);
+    B.put('orders', o); B.jobcost.ensure(o); B.log(`Order ${o.no} saved`);
     sh.close(); after(); U.toast(isNew || !o.invoice ? `Order ${o.no} saved` : `Order ${o.no} saved. Its invoice was not changed.`);
     O.open(o.id, after);
   };
@@ -4492,7 +4625,7 @@ O.invoice = async (o, after = () => {}) => {
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
   const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
-  (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.n(l.qty); });
+  (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;
   note(o, `Invoice ${n} made`);
@@ -4523,7 +4656,7 @@ const buying = o => {
   const money = B.isAdmin() || B.sees('money');
   return `<h4 class="fsec" style="margin:20px 0 8px">Buying for this order</h4>
     ${U.table([{ l: 'Item', v: c => `<b>${E(c.l.desc)}</b>` }, { l: 'We sell at', r: 1, v: c => B.money(c.l.price) }, { l: 'Last bought at', r: 1, v: c => c.last ? `${B.money(c.last.price)}<span class="sub">${E(B.name('suppliers', c.last.supplier))} · ${B.d(c.last.date)}</span>` : '<span class="muted">No price yet</span>' }], cost, '')}
-    ${money && known.length ? `<p class="note ${sale - buy < 0 ? 'bad' : ''}" style="margin-top:10px">Expected profit: <b>${B.money(sale - buy)}</b> on ${known.length === cost.length ? 'all items' : `${known.length} of ${cost.length} items`} (selling ${B.money(sale)}, buying about ${B.money(buy)} before VAT, with freight, duty and clearing on imports).</p>` : ''}
+    ${money && known.length && !B.jobcost.started(B.jobcost.of(o.id)) ? `<p class="note ${sale - buy < 0 ? 'bad' : ''}" style="margin-top:10px">Expected profit: <b>${B.money(sale - buy)}</b> on ${known.length === cost.length ? 'all items' : `${known.length} of ${cost.length} items`} (selling ${B.money(sale)}, buying about ${B.money(buy)} before VAT, with freight, duty and clearing on imports).</p>` : ''}
     <div class="list" style="margin-top:10px">${sq.map(q => `<button class="li osq" data-id="${E(q.id)}"><span class="ic">${B.ic('quote')}</span><span class="t"><b>Quotation from ${E(B.name('suppliers', q.supplier))}</b><span>${E(q.ref || q.no)} · ${B.d(q.date)} · ${E(q.status)}</span></span></button>`).join('')}${po.map(p => `<button class="li opo" data-id="${E(p.id)}"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(p.no)} to ${E(B.name('suppliers', p.supplier))}</b><span>${B.d(p.date)} · ${E(p.status)} · ${E(B.poOrigin ? B.poOrigin(p) : '')}${p.eta && p.status !== 'Received' ? ' · due ' + B.d(p.eta) : ''}</span></span></button>`).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm brq">${B.ic('plus')}Record a supplier quotation</button><button class="btn sm bpo">${B.ic('cart')}Order from a supplier</button></div>`;
 };
@@ -4543,6 +4676,7 @@ O.open = (id, after = () => {}) => {
     <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
     <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
     <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>
+    ${B.jobcost.section(o)}
     ${buying(o)}
     <h4 class="fsec" style="margin:20px 0 8px">History and notes</h4>
     <div class="otl">${[...(o.log || [])].reverse().map(x => `<div class="oti"><b>${E(x.t)}</b><span class="muted">${E(who(x.by))} · ${B.dt ? B.dt(x.at) : B.d(x.at.slice(0, 10))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
@@ -4553,11 +4687,12 @@ O.open = (id, after = () => {}) => {
   if (state(o) !== 'Cancelled' && !o.delivered) acts.push({ label: 'Mark delivered', icon: 'truck', fn: () => { o.delivered = B.today(); note(o, 'Delivered to the client'); B.put('orders', o); B.log(`Order ${o.no} delivered`); sh.close(); after(); O.open(o.id, after); } });
   if (iv) acts.push({ label: `Open invoice ${iv.no}`, icon: 'invoice', fn: go(() => B.openDoc('invoice', iv.id, after)) });
   acts.push({ label: 'Copy as a new order', icon: 'copy', fn: go(() => { const n = structuredClone(o); ['id', 'no', 'status', 'invoice', 'log', 'reason', 'delivered', 'approvedBy', 'approvedAt', 'invoicedBy', 'invoicedAt', 'quote', 'by'].forEach(k => delete n[k]); n.date = B.today(); n.need = ''; O.edit(n, after); }) });
-  if (state(o) === 'Open') acts.push({ label: 'Cancel this order', icon: 'x', fn: async () => { if (await U.dialog({ title: `Cancel ${o.no}?`, text: 'It stays in the list marked as cancelled.', ok: 'Cancel order', cancel: 'Keep it', danger: true })) { o.status = 'Cancelled'; note(o, 'Cancelled'); B.put('orders', o); B.log(`Order ${o.no} cancelled`); sh.close(); after(); } } });
+  if (state(o) === 'Open') acts.push({ label: 'Cancel this order', icon: 'x', fn: async () => { if (await U.dialog({ title: `Cancel ${o.no}?`, text: 'It stays in the list marked as cancelled.', ok: 'Cancel order', cancel: 'Keep it', danger: true })) { o.status = 'Cancelled'; note(o, 'Cancelled'); B.put('orders', o); if (B.jobcost.of(o.id)) B.jobcost.ensure(o); B.log(`Order ${o.no} cancelled`); sh.close(); after(); } } });
   const main = state(o) === 'Open' ? `<button class="btn dark inv">${B.ic('invoice')}Make the invoice</button>` : '';
   const sh = U.sheet({ title: `Order ${o.no}`, wide: true, body, foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span>${main}` });
   const el = sh.el;
   thumbs(el, files);
+  U.$('.jc-card', el).onclick = () => { const jc = B.jobcost.ensure(o); if (!jc) return; sh.close(); B.jobcost.started(jc) || jc.cancelled ? B.jobcost.open(jc.id, after) : B.jobcost.edit(jc.id, after); };
   U.$('.more-b', el).onclick = e => U.menu(e.currentTarget, acts);
   const blines = () => (o.lines || []).map(l => ({ desc: l.desc, product: l.product, qty: l.qty, price: B.prices.last(l.desc, l.product)?.price, cost: B.prices.last(l.desc, l.product)?.price }));
   const back = () => { after(); O.open(o.id, after); };
@@ -4573,6 +4708,7 @@ O.open = (id, after = () => {}) => {
   U.$('.inv', el)?.addEventListener('click', () => { if (!(o.lines || []).length) return U.toast('Add at least one line first'); sh.close(); O.invoice(o, after); });
 };
 
+const sides = on => { const w = B.jobcost.waiting().length; return U.tabs([['client', 'Client orders'], ['cost', `Job costs${w ? ' · ' + w : ''}`], ['supply', 'Supply orders']], on); };
 // supply orders: what we ordered from suppliers, in Zambia or from outside the country
 const supplyView = (root, again) => {
   const imp = p => p.origin === 'import', tot = p => (p.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.cost), 0), land = p => B.n(p.freight) + B.n(p.duty) + B.n(p.clearing);
@@ -4582,7 +4718,7 @@ const supplyView = (root, again) => {
   const list = all.filter(p => sf === 'all' || (sf === 'draft' && p.status === 'Draft') || (sf === 'open' && p.status === 'Ordered') || (sf === 'local' && !imp(p)) || (sf === 'import' && imp(p)) || (sf === 'way' && imp(p) && p.status !== 'Received') || (sf === 'got' && p.status === 'Received'));
   root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders: what clients ordered from us, and what we ordered from suppliers in Zambia and outside the country to supply it.', acts: `<button class="btn white add">${B.ic('plus')}New supply order</button>`,
     figs: [{ l: 'Supply orders not received', v: String(open.length), s: B.kshort(open.reduce((s, p) => s + tot(p) + land(p), 0)) }, { l: 'In Zambia', v: String(all.filter(p => !imp(p)).length) }, { l: 'Imported', v: String(all.filter(imp).length) }, { l: 'Imports on the way', v: String(way.length), s: way.filter(late).length ? `${way.filter(late).length} late` : '', hot: way.some(late) }] }) + `
-  <div class="content"><div class="tools bare">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'supply')}</div><div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['open', 'Ordered'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way'], ['got', 'Received']].map(([k, l]) => `<button class="chip ${k === sf ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>${U.searchBox('ss', qs, 'Search supply orders')}</div>
+  <div class="content"><div class="tools bare">${sides('supply')}</div><div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['open', 'Ordered'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way'], ['got', 'Received']].map(([k, l]) => `<button class="chip ${k === sf ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>${U.searchBox('ss', qs, 'Search supply orders')}</div>
   ${U.table([{ l: 'Order', v: p => `<b>${E(p.no)}</b><span class="sub">${p.client || p.order ? 'for ' + E(B.name('clients', p.client || B.get('orders', p.order)?.client)) : 'for stock'}${p.order ? ' · ' + E(B.name('orders', p.order, 'no')) : ''}</span>` }, { l: 'Supplier', v: p => `${E(B.name('suppliers', p.supplier))}<span class="sub">${E((p.lines || []).map(l => B.get('products', l.product)?.name || l.desc).filter(Boolean).slice(0, 2).join(', '))}</span>` },
     { l: 'From', v: p => imp(p) ? `${U.pill('Imported', 'warn')}<span class="sub">${E([p.country, p.ship].filter(Boolean).join(' · '))}</span>` : U.pill('In Zambia', 'ok') },
     { l: 'Date', v: p => `${B.d(p.date)}${imp(p) && p.eta && p.status !== 'Received' ? `<span class="sub">${late(p) ? '<b style="color:var(--bad)">late,</b> ' : ''}due ${B.d(p.eta)}</span>` : ''}` },
@@ -4596,13 +4732,16 @@ const supplyView = (root, again) => {
 
 B.views.orders = (root, arg) => {
   if (arg === 'supply') side = 'supply';
+  // staff put in job costs here; the orders themselves, with their selling prices, stay with the admin
+  if (arg === 'cost' || !B.isAdmin()) side = 'cost';
+  if (side === 'cost' && !(arg && B.get('orders', arg)) && arg !== 'new') return B.jobcost.view(root, () => { B.cur.arg = undefined; B.views.orders(root); }, B.isAdmin() ? `<div class="tools bare sidesw">${sides('cost')}</div>` : '') ?? U.$$('.sidesw [data-tab]', root).forEach(b => (b.onclick = () => { side = b.dataset.tab; B.cur.arg = undefined; B.views.orders(root); }));
   if (side === 'supply' && !(arg && B.get('orders', arg))) return supplyView(root, () => B.views.orders(root));
   const again = () => B.views.orders(root), all = [...B.D.orders].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.no).localeCompare(String(a.no)));
   const open = all.filter(o => state(o) === 'Open'), done = all.filter(o => state(o) === 'Invoiced'), late = all.filter(O.late), m = B.month(B.today());
   const list = { open, invoiced: done, late }[tab] || all;
   root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders. Save a client order with its documents and photos, then make its invoice with one tap.', acts: `<button class="btn white add">${B.ic('plus')}New client order</button>`,
     figs: [{ l: 'Open orders', v: String(open.length), s: B.kshort(open.reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Sales from orders this month', v: B.kshort(done.filter(o => soldAt(o).slice(0, 7) === m).reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Late', v: String(late.length), hot: late.length > 0 }] }) + `
-  <div class="content"><div class="tools bare sidesw">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'client')}</div><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['open', `Open${open.length ? ' · ' + open.length : ''}`], ['invoiced', 'Invoiced'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
+  <div class="content"><div class="tools bare sidesw">${sides('client')}</div><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['open', `Open${open.length ? ' · ' + open.length : ''}`], ['invoiced', 'Invoiced'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
   ${U.table([{ l: 'Order', v: o => `<b>${E(o.no)}</b><span class="sub">${E(o.ref ? 'PO ' + o.ref : B.d(o.date))}</span>` }, { l: 'Client', v: o => `${E(B.name('clients', o.client))}<span class="sub">${E(o.title || '')}</span>` }, { l: 'Needed by', v: o => o.need ? `${B.d(o.need)}${O.late(o) ? ' ' + U.pill('Late', 'bad') : o.delivered ? ' ' + U.pill('Delivered', 'ok') : ''}` : '' }, { l: 'Files', v: o => (o.files || []).length ? `${B.ic('doc')} ${(o.files || []).length}` : '' }, { l: 'Total', r: 1, v: o => B.money(C.totals(o).total) }, { l: 'Status', v: o => U.pill(state(o), KIND[state(o)]) }], list, 'No orders here.')}</div></div>`;
   U.$$('.sidesw [data-tab]', root).forEach(b => (b.onclick = () => { side = b.dataset.tab; again(); }));
   U.$$('.card [data-tab]', root).forEach(b => (b.onclick = () => { tab = b.dataset.tab; again(); }));
@@ -4631,6 +4770,7 @@ P.all = () => {
   B.D.squotes.forEach(q => (q.lines || []).forEach(l => add(l.desc, l.product, l.price, q.date, q.supplier, 'Their quotation', q.ref || q.no, ['squote', q.id])));
   B.D.pos.forEach(p => (p.lines || []).forEach(l => add(l.desc, l.product, l.cost, p.date, p.supplier, p.status === 'Received' ? 'Bought' : 'Ordered', p.no, ['po', p.id])));
   (B.D.rfqs || []).forEach(r => (r.quotes || []).forEach(q => (r.items || []).forEach(it => add(it.desc, null, q.prices?.[it.id], r.date, q.supplier, 'Price request', r.no, ['rfq', r.id]))));
+  (B.D.jobcosts || []).forEach(j => (j.lines || []).forEach(l => { const g = j.bought?.[l.id]; if (g && B.n(l.qty) > 0) add(l.desc, l.product, B.round(B.n(g.paid) / B.n(l.qty)), g.date, l.supplier, 'Bought', j.no, ['jobcost', j.id]); }));
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 };
 P.of = (desc, product) => { const k = key(B.get('products', product)?.name || desc); return k ? P.all().filter(x => x.k === k || (product && x.product === product)) : []; };
@@ -4793,6 +4933,169 @@ B.views.suppliers = (root, arg) => {
   if (arg && B.get('suppliers', arg)) B.supplierOpen(arg, again);
 };
 
+})();
+
+/* views/jobcost */
+(()=>{
+/* Job costs on the Orders page: put in what each item will cost us, send it to the admin, then mark it as bought.
+   Helps: profit before approving, old prices beside each item, the real price and receipt, and a buying list. */
+const U = B.ui, E = B.esc, J = B.jobcost;
+let tab = 'all', qs = '';
+const who = id => B.get('users', id)?.name || 'Someone';
+const cli = jc => B.name('clients', jc.client);
+const supOpts = v => `<option value="">Supplier…</option>${[...B.D.suppliers].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(s => `<option value="${E(s.id)}" ${s.id === v ? 'selected' : ''}>${E(s.name)}</option>`).join('')}`;
+
+// old prices: the last one we paid or were quoted, and whether this one is higher
+const oldPrice = (desc, product, cost) => {
+  const last = B.prices.last(desc, product); if (!last) return '<span class="muted">No old price for this item yet</span>';
+  const up = B.n(cost) > 0 ? Math.round((B.n(cost) / last.price - 1) * 100) : 0;
+  return `<span class="muted">${E(B.prices.hint(desc, product))}</span>${up >= 1 ? ` <b class="jc-up">${up}% more than last time</b>` : up <= -1 ? ` <b class="jc-dn">${-up}% less than last time</b>` : ''}`;
+};
+// profit on the order, for the admin only
+const profit = (jc, cost = J.now(jc)) => {
+  const o = B.isAdmin() && B.get('orders', jc.order); if (!o) return null;
+  const sell = B.calc.totals({ lines: o.lines || [], vat: false }).total, p = B.round(sell - cost);
+  return { sell, cost, p, pct: sell > 0 ? Math.round(p / sell * 100) : 0 };
+};
+const profitNote = (jc, cost) => {
+  const x = profit(jc, cost); if (!x || !(x.cost > 0)) return '';
+  const k = x.p < 0 ? 'bad' : x.pct < 10 ? 'warn' : 'good';
+  return `<div class="note jc-profit ${k}"><b>${x.p < 0 ? `This order loses ${B.money(-x.p)}` : `Profit ${B.money(x.p)} (${x.pct}%)`}</b><span>We sell for ${B.money(x.sell)} before VAT and it costs us ${B.money(x.cost)}.${x.p >= 0 && x.pct < 10 ? ' That is a thin profit.' : ''} Only you see this.</span></div>`;
+};
+
+// put in the costs
+J.edit = (id, after = () => {}) => {
+  const was = B.get('jobcosts', id); if (!was) return;
+  const jc = structuredClone(was), admin = B.isAdmin();
+  if (jc.status === 'Approved' && !admin) return U.toast('Already approved. Ask the admin to open it again.');
+  const row = (l = {}) => { const got = !!(l.id && J.got(jc, l)); return `<div class="jcl" data-id="${E(l.id || B.uid())}" data-product="${E(l.product || '')}" data-unit="${E(l.unit || '')}" data-detail="${E(l.detail || '')}">
+    <input class="jd" list="jc-items" value="${E(l.desc || '')}" placeholder="Item, transport, clearing…" aria-label="Item" ${got ? 'readonly' : ''}><select class="js" aria-label="Supplier" ${got ? 'disabled' : ''}>${supOpts(l.supplier)}</select>
+    <input class="jq" inputmode="decimal" value="${E(l.qty ?? 1)}" aria-label="Quantity" ${got ? 'readonly' : ''}><input class="jp pc" inputmode="decimal" value="${E(l.cost || '')}" placeholder="Cost each" aria-label="Cost each" ${got ? 'readonly' : ''}><b class="jt num"></b>
+    ${got ? `<span title="Bought">${B.ic('check')}</span>` : `<button class="btn icon ghost jrm" aria-label="Remove">${B.ic('x')}</button>`}<small class="jh">${got ? 'Already bought' : oldPrice(l.desc, l.product, l.cost)}</small></div>`; };
+  const sh = U.sheet({ title: `Job cost for ${jc.no}`, wide: true, body: `<p class="muted" style="margin-top:0">Put in what we will pay to get each item for ${E(cli(jc))}. Remove anything we already have. Add transport or clearing as its own line.</p>
+    ${jc.reason ? `<div class="note warn" style="margin-bottom:12px"><b>The admin sent this back:</b> ${E(jc.reason)}</div>` : ''}${jc.changed ? '<div class="note warn" style="margin-bottom:12px"><b>The order changed</b> after these costs were put in. Check the items and quantities.</div>' : ''}
+    <datalist id="jc-items">${[...new Set(B.prices.all().map(x => x.item))].map(x => `<option value="${E(x)}">`).join('')}</datalist>
+    <div class="jc-lines">${((jc.lines || []).length ? jc.lines : [{}]).map(row).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn sm jadd">${B.ic('plus')}Add a cost</button><button class="btn sm ghost jsup">${B.ic('plus')}New supplier</button></div>
+    <div class="totals" style="margin-top:14px"><span>Total cost</span><b class="jsum num"></b></div><div class="jc-pr" style="margin-top:12px"></div>
+    <div style="margin-top:16px">${U.form([{ k: 'jfiles', l: 'Supplier quotations or photos', t: 'files', wide: true }, { k: 'jnote', l: 'Note for the admin', wide: true }], { jfiles: jc.files || [], jnote: jc.note || '' })}</div>`,
+    foot: `<button class="btn cancel">Cancel</button><span class="sp"></span>${jc.status === 'Approved' ? '' : `<button class="btn jlater">${jc.status === 'Waiting' ? 'Save' : 'Save for later'}</button>`}<button class="btn dark jgo">${B.ic('check')}${admin ? 'Save and approve' : 'Send for approval'}</button>` });
+  const el = sh.el, box = U.$('.jc-lines', el);
+  const read = () => U.$$('.jcl', box).map(w => ({ id: w.dataset.id, desc: U.$('.jd', w).value.trim(), detail: w.dataset.detail, qty: B.n(U.$('.jq', w).value), unit: w.dataset.unit, product: w.dataset.product, supplier: U.$('.js', w).value, cost: B.n(U.$('.jp', w).value) || '' })).filter(l => l.desc || l.cost);
+  const sum = () => {
+    U.$$('.jcl', box).forEach(w => (U.$('.jt', w).textContent = B.money(B.n(U.$('.jq', w).value) * B.n(U.$('.jp', w).value))));
+    const t = J.total({ lines: read() }); U.$('.jsum', el).textContent = B.money(t); U.$('.jc-pr', el).innerHTML = profitNote(jc, J.now({ ...jc, lines: read() }));
+  };
+  const hint = w => { if (!U.$('.jrm', w)) return; U.$('.jh', w).innerHTML = oldPrice(U.$('.jd', w).value, w.dataset.product, U.$('.jp', w).value); };
+  box.addEventListener('input', e => { const w = e.target.closest('.jcl'); if (w) { if (e.target.classList.contains('jd')) w.dataset.product = B.D.products.find(p => p.name === e.target.value.trim())?.id || ''; hint(w); } sum(); });
+  box.addEventListener('click', e => { const b = e.target.closest('.jrm'); if (b) { b.closest('.jcl').remove(); if (!U.$('.jcl', box)) box.insertAdjacentHTML('beforeend', row()); sum(); } });
+  U.$('.jadd', el).onclick = () => { box.insertAdjacentHTML('beforeend', row()); U.$$('.jd', box).at(-1).focus(); };
+  U.$('.jsup', el).onclick = () => B.supplierEdit(null, s => { U.$$('.js', box).forEach(x => x.insertAdjacentHTML('beforeend', `<option value="${E(s.id)}">${E(s.name)}</option>`)); const w = U.$$('.jcl', box).find(x => !U.$('.js', x).value); if (w) U.$('.js', w).value = s.id; });
+  U.$('.cancel', el).onclick = sh.close;
+  const keep = strict => {
+    const ls = read();
+    if (!ls.length) { U.shake(box); U.toast('Add at least one cost first'); return null; }
+    if (strict) { const w = U.$$('.jcl', box).find(x => (U.$('.jd', x).value.trim() || B.n(U.$('.jp', x).value)) && !(U.$('.jd', x).value.trim() && B.n(U.$('.jq', x).value) > 0 && B.n(U.$('.jp', x).value) > 0)); if (w) { U.shake(w); U.toast('Each line needs an item, a quantity and a cost'); return null; } }
+    // take the newest copy, so what others did while this was open is kept
+    const now = B.get('jobcosts', id); if (!now || (now.status === 'Approved' && !admin)) { U.toast('This was approved while you had it open'); return null; }
+    let files = []; try { files = JSON.parse(U.$('#f_jfiles', el).value || '[]'); } catch {}
+    return Object.assign(structuredClone(now), { lines: ls, files, note: U.$('#f_jnote', el).value.trim(), costedBy: B.session || '' });
+  };
+  const done = m => { sh.close(); after(); U.toast(m); J.open(id, after); };
+  U.$('.jlater', el)?.addEventListener('click', () => { const o = keep(false); if (!o) return; if (admin) delete o.changed; J.note(o, 'Costs saved'); J.save(o); done('Costs saved'); });
+  U.$('.jgo', el).onclick = async () => {
+    const o = keep(true); if (!o) return;
+    if (!admin) { J.send(o); return done('Sent to the admin for approval'); }
+    const x = profit(o); if (x && x.p < 0 && !(await U.dialog({ title: 'This order loses money', text: `It costs ${B.money(x.cost)} and sells for ${B.money(x.sell)}. Approve it anyway?`, ok: 'Approve anyway', danger: true }))) return;
+    J.approve(o); done('Approved. It is now in Job costs in Money.');
+  };
+  sum();
+};
+
+const approveAsk = async jc => {
+  const x = profit(jc), t = J.total(jc);
+  if (!(await U.dialog({ title: `Approve ${B.money(t)} for ${jc.no}?`, text: `${x ? (x.p < 0 ? `This order loses ${B.money(-x.p)}. ` : `Profit is ${B.money(x.p)} (${x.pct}%). `) : ''}Staff can then go and buy, and it goes to Job costs in Money.`, ok: 'Approve', danger: !!x && x.p < 0 }))) return false;
+  return J.approve(jc);
+};
+
+// mark one line as bought, with what was really paid
+const boughtForm = (id, line, back) => {
+  const jc = B.get('jobcosts', id), l = jc?.lines.find(x => x.id === line); if (!l) return;
+  const g = J.got(jc, l) || {}, F = [{ k: 'paid', l: 'Total paid (K)', t: 'num', req: true, hint: `Approved: ${B.money(J.amount(l))}` }, { k: 'date', l: 'Date bought', t: 'date', req: true }, { k: 'method', l: 'Paid from', t: 'sel', o: ['Bank', 'Cash', 'Mobile money'] }, { k: 'receipt', l: 'Receipt number' }, { k: 'files', l: 'Photo of the receipt', t: 'files', wide: true }];
+  const sh = U.sheet({ title: `Bought: ${l.desc}`, body: U.form(F, { paid: J.amount(l), date: B.today(), method: 'Bank', ...g }), foot: `${g.at ? '<button class="btn ghost danger undo">Not bought after all</button>' : ''}<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">Save</button>` });
+  const shut = () => { sh.close(); back(); };
+  U.$('.x', sh.el).onclick = shut; U.$('.dim', sh.el).onclick = shut; U.$('.cancel', sh.el).onclick = shut;
+  const put = fn => { const now = structuredClone(B.get('jobcosts', id)); now.bought = now.bought || {}; fn(now); J.save(now); shut(); };
+  U.$('.undo', sh.el)?.addEventListener('click', () => put(now => { delete now.bought[line]; J.note(now, `${l.desc}: not bought after all`); }));
+  U.$('.save', sh.el).onclick = () => {
+    const v = U.read(sh.el, F, {}); if (!v) return; if (!(v.paid > 0)) { U.toast('Type how much was paid'); return; }
+    const over = B.round(v.paid - J.amount(l));
+    put(now => { now.bought[line] = { ...v, at: new Date().toISOString(), by: B.session || '' }; J.note(now, `Bought ${l.desc} for ${B.money(v.paid)}${over > 0 ? `, ${B.money(over)} over what was approved` : ''}`); });
+    B.log(`${jc.no}: bought ${l.desc} for ${B.money(v.paid)}`); U.toast(over > 0 ? `Saved. ${B.money(over)} over what was approved.` : 'Saved as bought');
+  };
+};
+
+// the buying list: what is left to buy, supplier by supplier, as plain text to copy
+J.listText = jc => {
+  const g = {}; J.left(jc).forEach(l => (g[l.supplier || ''] = g[l.supplier || ''] || []).push(l));
+  return [`Buying list for ${jc.no}, ${cli(jc)}`, ...Object.entries(g).map(([s, ls]) => { const p = B.get('suppliers', s); return `\n${p ? p.name : 'Supplier not chosen yet'}${p?.phone ? ` (${p.phone})` : ''}\n${ls.map(l => `- ${B.fmt(l.qty, Number.isInteger(B.n(l.qty)) ? 0 : 2)} x ${l.desc}${l.detail ? ', ' + l.detail : ''}: ${B.money(l.cost)} each, ${B.money(J.amount(l))}`).join('\n')}`; }), `\nApproved to spend: ${B.money(J.left(jc).reduce((s, l) => s + J.amount(l), 0))}`].join('\n');
+};
+
+// look at one job cost
+J.open = (id, after = () => {}) => {
+  const jc = B.get('jobcosts', id); if (!jc) return U.toast('That job cost is no longer here');
+  const [st, k] = J.step(jc), admin = B.isAdmin(), ok = jc.status === 'Approved' && !jc.cancelled, started = J.started(jc), total = J.total(jc), now = J.now(jc), any = Object.keys(jc.bought || {}).length > 0;
+  const files = jc.files || [];
+  const body = `${jc.reason ? `<div class="note warn" style="margin-bottom:12px"><b>Sent back:</b> ${E(jc.reason)}</div>` : ''}${jc.changed && !jc.cancelled ? '<div class="note warn" style="margin-bottom:12px"><b>The order changed</b> after these costs were put in. Check the items and quantities.</div>' : ''}
+    ${U.dl([['Step', U.pill(st, k)], ['Client', E(cli(jc))], jc.title && ['For', E(jc.title)], jc.need && ['Needed by', B.d(jc.need)], jc.sentBy && ['Costs from', E(who(jc.sentBy))], ok && ['Approved by', `${E(who(jc.approvedBy))}, ${B.d(String(jc.approvedAt).slice(0, 10))}`], jc.note && ['Note', E(jc.note)]])}
+    <h4 class="fsec" style="margin:20px 0 8px">What it costs us</h4>
+    <div class="list">${(jc.lines || []).map(l => { const g = J.got(jc, l), over = g ? B.round(B.n(g.paid) - J.amount(l)) : 0; return `<div class="li jcv"><span class="ic ${g ? 'ok' : ''}">${B.ic(g ? 'check' : 'box')}</span><span class="t"><b>${E(l.desc)}</b><span>${B.fmt(l.qty, Number.isInteger(B.n(l.qty)) ? 0 : 2)} × ${B.n(l.cost) ? B.money(l.cost) : 'no cost yet'} · ${E(J.supplier(l))}</span>${g ? `<span>Paid ${B.money(g.paid)} on ${B.d(g.date)}${g.receipt ? ` · receipt ${E(g.receipt)}` : (g.files || []).length ? ' · receipt attached' : ' · no receipt'}${over > 0 ? ` · <b class="jc-up">${B.money(over)} over</b>` : over < 0 ? ` · <b class="jc-dn">${B.money(-over)} saved</b>` : ''}</span>` : jc.status !== 'Approved' && l.desc ? `<span>${oldPrice(l.desc, l.product, l.cost)}</span>` : ''}</span><b class="num">${B.money(g ? g.paid : J.amount(l))}</b>${ok || g ? `<button class="btn sm ${g ? 'ghost' : 'dark'} jb" data-l="${E(l.id)}">${g ? 'Change' : 'Bought'}</button>` : ''}</div>`; }).join('') || '<p class="muted">No items yet.</p>'}</div>
+    <div class="totals" style="margin-top:12px">${any ? `<span>Approved ${B.money(jc.approvedTotal ?? total)}</span><span>Paid so far ${B.money(J.paid(jc))}</span>` : ''}<span>${any ? 'Now comes to' : 'Total cost'}</span><b class="num ${ok && now > B.n(jc.approvedTotal) + 0.005 ? 'neg' : ''}">${B.money(now)}</b></div>
+    <div style="margin-top:12px">${profitNote(jc)}</div>
+    ${files.length ? `<h4 class="fsec" style="margin:20px 0 8px">Quotations and photos</h4><div class="list">${files.map((f, i) => `<button class="li jf" data-i="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name || 'File')}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : ''}
+    <h4 class="fsec" style="margin:20px 0 8px">History</h4><div class="otl">${[...(jc.log || [])].reverse().map(x => `<div class="oti"><b>${E(x.t)}</b><span class="muted">${E(who(x.by))} · ${B.dt ? B.dt(x.at) : B.d(x.at.slice(0, 10))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>`;
+  const edit = `<button class="btn ${started ? '' : 'dark'} je">${B.ic('edit')}${started ? 'Change costs' : 'Put in our costs'}</button>`, list = ok && J.left(jc).length ? `<button class="btn jl">${B.ic('copy')}Copy buying list</button>` : '';
+  const foot = jc.cancelled ? '' : ok ? `${admin ? '<button class="btn ghost jt-b">Take back approval</button>' : ''}<span class="sp"></span>${list}` : jc.status === 'Waiting' ? `${admin ? '<button class="btn ghost jback">Send back</button>' : ''}<span class="sp"></span>${edit}${admin ? `<button class="btn dark jok">${B.ic('check')}Approve</button>` : ''}` : `<span class="sp"></span>${edit}`;
+  const sh = U.sheet({ title: `Job cost for ${jc.no}`, wide: true, body, foot }), el = sh.el, again = () => { after(); J.open(id, after); };
+  const fresh = fn => { const o = structuredClone(B.get('jobcosts', id)); fn(o); sh.close(); again(); };
+  U.$$('.jb', el).forEach(b => (b.onclick = () => { sh.close(); boughtForm(id, b.dataset.l, again); }));
+  U.$$('.jf', el).forEach(b => (b.onclick = () => B.viewFile(files[+b.dataset.i], files[+b.dataset.i].name || 'File')));
+  U.$('.je', el)?.addEventListener('click', () => { sh.close(); J.edit(id, after); });
+  U.$('.jl', el)?.addEventListener('click', () => U.copy(J.listText(B.get('jobcosts', id)), 'Buying list copied'));
+  U.$('.jok', el)?.addEventListener('click', async () => { if (await approveAsk(structuredClone(B.get('jobcosts', id)))) { sh.close(); again(); U.toast('Approved. It is now in Job costs in Money.'); } });
+  U.$('.jback', el)?.addEventListener('click', async () => { const v = await U.dialog({ title: 'Send the costs back?', text: 'Say what to change.', ok: 'Send back', html: '<textarea id="jw" maxlength="300" aria-label="What to change" style="width:100%;min-height:80px;margin-top:10px"></textarea>' }); if (v) fresh(o => J.sendBack(o, v.jw.trim())); });
+  U.$('.jt-b', el)?.addEventListener('click', async () => { if (await U.dialog({ title: 'Take back the approval?', text: 'It leaves Job costs in Money, except what is already bought, and waits for your approval again.', ok: 'Take back', danger: true })) fresh(J.takeBack); });
+};
+
+// the short version shown inside a client order
+J.section = o => {
+  const jc = J.of(o.id), [st, k] = J.step(jc), started = J.started(jc);
+  return `<h4 class="fsec" style="margin:20px 0 8px">Job cost</h4><button class="li jc-card" type="button"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${started ? `Costs us ${B.money(J.now(jc))}` : 'Put in what we pay for these items'}</b><span>${started ? `${jc.lines.length} ${jc.lines.length === 1 ? 'cost' : 'costs'}. Tap to see, change or approve.` : 'You approve it before anyone buys.'}</span></span>${U.pill(st, k)}</button>${started ? `<div style="margin-top:10px">${profitNote(jc)}</div>` : ''}`;
+};
+
+// the Job costs side of the Orders page
+J.view = (root, again, tabs) => {
+  J.ensureAll();
+  const admin = B.isAdmin(), all = [...B.D.jobcosts].filter(j => admin || !j.cancelled).sort((a, b) => String(b.no).localeCompare(String(a.no)));
+  const ok = all.filter(j => j.status === 'Approved' && !j.cancelled), buy = ok.filter(j => J.left(j).length), need = J.toCost(), wait = J.waiting();
+  const list = { need: all.filter(j => need.includes(j)), wait: all.filter(j => wait.includes(j)), buy, done: ok.filter(j => !J.left(j).length) }[tab] || all;
+  root.innerHTML = U.band({ title: 'Orders', sub: admin ? 'Job costs: what we pay to get the things on each order. Approve the costs before anyone buys; they then go to Job costs in Money.' : 'Job costs: put in what we will pay for the things on each order. The admin approves before you buy.',
+    figs: [{ l: 'Costs needed', v: String(need.length), hot: !admin && need.length > 0 }, { l: 'Waiting for approval', v: String(wait.length), s: wait.length ? B.kshort(wait.reduce((s, j) => s + J.total(j), 0)) : '', hot: admin && wait.length > 0 }, { l: 'Approved, left to buy', v: B.kshort(buy.reduce((s, j) => s + J.left(j).reduce((t, l) => t + J.amount(l), 0), 0)) }, { l: 'Bought', v: B.kshort(all.reduce((s, j) => s + J.paid(j), 0)) }] }) + `
+  <div class="content">${tabs}<div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['need', 'Costs needed'], ['wait', 'Waiting'], ['buy', 'To buy'], ['done', 'Bought']].map(([k, l]) => `<button class="chip ${k === tab ? 'on' : ''}" data-jt="${k}">${l}</button>`).join('')}</div>${U.searchBox('js', qs, 'Search job costs')}</div>
+  ${U.table([{ l: 'Order', v: j => `<b>${E(j.no)}</b><span class="sub">${E(cli(j))}</span>` }, { l: 'What for', v: j => `${E(j.title || (j.lines || []).map(l => l.desc).slice(0, 2).join(', '))}<span class="sub">${(j.lines || []).length} ${(j.lines || []).length === 1 ? 'item' : 'items'}</span>` }, { l: 'Needed by', v: j => j.need ? B.d(j.need) : '' }, { l: 'Costs us', r: 1, v: j => J.started(j) ? B.money(J.now(j)) : '' }, ...(admin ? [{ l: 'Profit', r: 1, v: j => { const x = J.started(j) && profit(j); return x ? `<b class="${x.p < 0 ? 'neg' : ''}">${B.money(x.p)}</b><span class="sub">${x.pct}%</span>` : ''; } }] : []), { l: 'Step', v: j => U.pill(...J.step(j)) }], list, all.length ? 'Nothing at this step.' : 'No job costs yet. They show here once there is a client order.')}</div></div>`;
+  U.$$('[data-jt]', root).forEach(b => (b.onclick = () => { tab = b.dataset.jt; again(); }));
+  U.bindSearch(root, 'js', v => { qs = v; U.filterRows(root, v); }); U.filterRows(root, qs);
+  U.rowClicks(root, id => J.open(id, again));
+};
+
+// the admin's Approvals page lists job costs first
+const approvals = B.views.approvals;
+B.views.approvals = (root, arg) => {
+  approvals(root, arg); if (!B.isAdmin()) return;
+  const w = J.waiting(); if (!w.length) return;
+  U.$('.content', root)?.insertAdjacentHTML('afterbegin', `<div class="card"><header><h2>Job costs to approve</h2></header><div class="list">${w.map(j => { const x = profit(j); return `<div class="li jca"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(j.no)} for ${E(cli(j))}</b><span>From ${E(who(j.sentBy))}${x ? ` · ${x.p < 0 ? `<b class="jc-up">loses ${B.money(-x.p)}</b>` : `profit ${B.money(x.p)} (${x.pct}%)`}` : ''}</span></span><b class="num">${B.money(J.total(j))}</b><button class="btn sm dark jc-see" data-id="${E(j.id)}">Look and approve</button></div>`; }).join('')}</div></div>`);
+  U.$$('.jc-see', root).forEach(b => (b.onclick = () => J.open(b.dataset.id, () => B.views.approvals(root))));
+};
 })();
 
 /* views/letters */
@@ -5728,7 +6031,7 @@ B.views.payroll = root => {
 (()=>{
 /* Expenses and reports: where the money goes, what each division earns, who owes Bandachi, and VAT */
 const U = B.ui, E = B.esc, C = B.calc;
-const CATS = ['Transport', 'Fuel', 'Repairs', 'Tyres', 'Parts', 'Hired trucks', 'Loan repayments', 'Salaries', 'Statutory payments', 'Rent', 'Utilities & internet', 'Insurance', 'Tracking', 'Project materials', 'Freight & clearing', 'Office', 'Travel', 'Accommodation', 'Meals', 'Airtime & data', 'Bank charges', 'Other'];
+const CATS = ['Transport', 'Fuel', 'Repairs', 'Tyres', 'Parts', 'Hired trucks', 'Loan repayments', 'Salaries', 'Statutory payments', 'Rent', 'Utilities & internet', 'Insurance', 'Tracking', 'Project materials', 'Goods for orders', 'Freight & clearing', 'Office', 'Travel', 'Accommodation', 'Meals', 'Airtime & data', 'Bank charges', 'Other'];
 const KINDS = [['company', 'Company expense (running the business)'], ['job', 'Cost of a job (trip, project, tender or client order)']];
 const isJob = e => e.kind === 'job';
 const DIVS = ['Admin', 'Logistics', 'Supply', 'Projects'];
@@ -5739,7 +6042,7 @@ const XF = () => [{ k: 'date', l: 'Date', t: 'date', req: true }, { k: 'amount',
   ...(B.isAdmin() ? [{ k: 'order', l: 'For client order', t: 'sel', o: () => [['', 'Not for a client order'], ...B.D.orders.filter(o => o.status !== 'Cancelled').map(o => [o.id, `${o.no} · ${B.name('clients', o.client)}`])] }] : []),
   { k: 'division', l: 'Division', t: 'sel', o: DIVS }, { k: 'receipt', l: 'Receipt number', hint: 'Leave empty only if there is no receipt. It will be flagged.' }, { k: 'method', l: 'Paid from', t: 'sel', o: ['Bank', 'Cash', 'Mobile money'] }, { k: 'vatIn', l: 'The amount includes VAT, with a tax invoice', t: 'check' }, { k: 'rphoto', l: 'Photo of the receipt', t: 'photo', wide: true, max: 1400 }, { k: 'files', l: 'Other files (invoice, quotation, proof of payment)', t: 'files', wide: true }, { k: 'repeat', l: 'This is a monthly bill (rent, internet, insurance). Remind us each month', t: 'check', wide: true }, { k: 'note', l: 'Note', wide: true }];
 B.expenseSheet = (preset = {}, after = () => {}) => {
-  const sh = U.edit({ title: preset.id ? 'Expense' : 'New expense', fields: XF(), rec: { date: B.today(), division: 'Admin', cat: 'Office', kind: 'company', ...preset }, coll: 'expenses', del: !preset.id || B.isAdmin() || preset.by === B.session, onSave: (o, isNew) => { if (o) { const its = B.__xitems; B.__xitems = null; if (its) o.items = its; else delete o.items; if (isNew && !o.by) o.by = B.session || ''; B.put('expenses', o); B.log(`Expense ${B.money(o.amount)} to ${o.payee}`); } after(); } });
+  const sh = U.edit({ title: preset.jc ? 'Job cost' : preset.id ? 'Expense' : 'New expense', fields: XF(), rec: { date: B.today(), division: 'Admin', cat: 'Office', kind: 'company', ...preset }, coll: 'expenses', del: preset.jc ? false : !preset.id || B.isAdmin() || preset.by === B.session, onSave: (o, isNew) => { if (o) { const its = B.__xitems; B.__xitems = null; if (its) o.items = its; else delete o.items; if (isNew && !o.by) o.by = B.session || ''; B.put('expenses', o); B.log(`Expense ${B.money(o.amount)} to ${o.payee}`); } after(); } });
   const el = sh.el;
   // what was spent or bought, line by line; the amount is their total
   const amt = U.$('#f_amount', el), amtF = amt.closest('.f');
@@ -5778,25 +6081,25 @@ const budgetSheet = again => {
 B.views.expenses = (root, arg) => {
   const again = () => B.views.expenses(root), months = C.months(6); xm = xm || months.at(-1);
   const month = B.D.expenses.filter(e => B.month(e.date) === xm).sort((a, b) => b.date.localeCompare(a.date));
-  const noRcpt = e => !e.receipt && !e.rphoto && !e.files?.length;
+  const noRcpt = e => !e.tobuy && !e.receipt && !e.rphoto && !e.files?.length;
   const list = month.filter(e => xf === 'all' || (xf === 'company' && !isJob(e)) || (xf === 'job' && isJob(e)) || (xf === 'norc' && noRcpt(e)) || (xf === 'mine' && e.by === B.session));
   const total = month.reduce((s, e) => s + B.n(e.amount), 0), jobT = month.filter(isJob).reduce((s, e) => s + B.n(e.amount), 0);
   const prev = C.spend(months[months.indexOf(xm) - 1] || ''), byCat = {}; month.forEach(e => (byCat[e.cat] = (byCat[e.cat] || 0) + B.n(e.amount)));
   const bud = B.D.settings.expBudgets || {}; Object.keys(bud).forEach(c => (byCat[c] = byCat[c] || 0));
   const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]), top = Math.max(1, ...cats.map(([c, v]) => Math.max(v, bud[c] || 0))), noRc = month.filter(noRcpt).length;
   const over = cats.filter(([c, v]) => bud[c] && v > bud[c]).length, due = xm === B.month(B.today()) ? billsDue(xm) : [];
-  const jobOf = e => e.trip ? 'Trip ' + B.name('trips', e.trip, 'no') : e.project ? B.name('projects', e.project) : e.tender ? 'Tender ' + B.name('tenders', e.tender, 'title') : e.order && B.isAdmin() ? 'Order ' + B.name('orders', e.order, 'no') : '';
+  const jobOf = e => e.trip ? 'Trip ' + B.name('trips', e.trip, 'no') : e.project ? B.name('projects', e.project) : e.tender ? 'Tender ' + B.name('tenders', e.tender, 'title') : e.jc ? 'Order ' + B.name('jobcosts', e.jc, 'no') : e.order && B.isAdmin() ? 'Order ' + B.name('orders', e.order, 'no') : '';
   root.innerHTML = U.band({ title: 'Expenses', sub: 'Every kwacha that leaves Bandachi. Mark each one as a company expense or the cost of a job; job costs come off the profit of that work, company expenses are shown beside it.', acts: `<button class="btn white add">${B.ic('plus')}New expense</button><button class="btn light csv">${B.ic('copy')}Download month</button>${B.isAdmin() ? `<button class="btn light bud">Budgets</button>` : ''}`,
     figs: [{ l: `Spent in ${B.monthName(xm).replace(/ \d+$/, '')}`, v: B.kshort(total), s: prev ? `${total > prev ? 'up' : 'down'} ${Math.abs(Math.round((total / prev - 1) * 100))}% on last month` : '' }, { l: 'Company expenses', v: B.kshort(total - jobT) }, { l: 'Job costs', v: B.kshort(jobT) }, { l: 'No receipt', v: String(noRc), hot: noRc > 0 }] }) + `
   <div class="content">${due.length ? `<div class="card"><h3 style="margin-top:0">Monthly bills not recorded yet</h3><div class="list">${due.map(e => `<div class="li"><span class="ic">${B.ic('receipt')}</span><span class="t"><b>${E(e.payee)}</b><span>${E(e.cat)} · last paid ${B.d(e.date)}</span></span><b class="num">${B.money(e.amount)}</b><button class="btn sm dark rec" data-id="${E(e.id)}">Record this month</button></div>`).join('')}</div></div>` : ''}
   <div class="card"><div class="tools"><div class="chips">${months.map(m => `<button class="chip ${m === xm ? 'on' : ''}" data-m="${m}">${B.monthName(m)}</button>`).join('')}</div></div>
   <div class="grid2" style="margin:0"><div><h3>By what it was for${over ? ` ${U.pill(`${over} over budget`, 'bad')}` : ''}</h3>${cats.map(([c, v]) => { const b = bud[c], hot = b && v > b; return `<div class="cat-row"><span>${E(c)}${b ? `<small class="muted"> of ${B.money(b, 0)}</small>` : ''}</span><b ${hot ? 'style="color:var(--bad)"' : ''}>${B.money(v, 0)}</b><div class="bar"><i style="width:${Math.round(v / top * 100)}%${hot ? ';background:var(--bad)' : ''}"></i></div></div>`; }).join('') || '<p class="muted">Nothing spent this month.</p>'}</div>
   <div><h3>By division</h3>${DIVS.map(d => { const v = month.filter(e => e.division === d).reduce((s, e) => s + B.n(e.amount), 0); return `<div class="cat-row"><span>${d}</span><b>${B.money(v, 0)}</b><div class="bar"><i style="width:${total ? Math.round(v / total * 100) : 0}%"></i></div></div>`; }).join('')}</div></div></div>
-  <div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['company', 'Company expenses'], ['job', 'Job costs'], ['norc', 'No receipt'], ['mine', 'Added by me']].map(([k, l]) => `<button class="chip ${k === xf ? 'on' : ''}" data-xf="${k}">${l}</button>`).join('')}</div>${U.searchBox('xq', '', 'Search expenses')}</div>${U.table([{ l: 'Date', v: e => B.d(e.date) }, { l: 'Paid to', v: e => `<b>${E(e.payee)}</b>${e.repeat ? ' ' + U.pill('Monthly', '') : ''}<span class="sub">${E(e.cat)} · ${E(e.division)}${e.items?.length ? ' · ' + E(e.items.map(i => i.desc).filter(Boolean).slice(0, 3).join(', ')) + (e.items.length > 3 ? ` +${e.items.length - 3} more` : '') : ''}${e.note ? ' · ' + E(e.note) : ''}</span>` }, { l: 'Type', v: e => isJob(e) ? `${U.pill('Job cost', 'warn')}<span class="sub">${E(jobOf(e))}</span>` : U.pill('Company', 'ok') }, { l: 'Receipt', v: e => `${e.rphoto ? U.thumb(e.rphoto, 'Receipt', 'rc') : ''}${e.receipt ? E(e.receipt) : e.rphoto ? 'Photo' : e.files?.length ? 'Files' : U.pill('Missing', 'warn')}${e.files?.length ? `<span class="sub">${e.files.length} ${e.files.length === 1 ? 'file' : 'files'}</span>` : ''}` }, { l: 'Amount', r: 1, v: e => `<b>${B.money(e.amount)}</b>` }], list, 'Nothing here this month.')}</div></div>`;
+  <div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['company', 'Company expenses'], ['job', 'Job costs'], ['norc', 'No receipt'], ['mine', 'Added by me']].map(([k, l]) => `<button class="chip ${k === xf ? 'on' : ''}" data-xf="${k}">${l}</button>`).join('')}</div>${U.searchBox('xq', '', 'Search expenses')}</div>${U.table([{ l: 'Date', v: e => B.d(e.date) }, { l: 'Paid to', v: e => `<b>${E(e.payee)}</b>${e.repeat ? ' ' + U.pill('Monthly', '') : ''}<span class="sub">${E(e.cat)} · ${E(e.division)}${e.items?.length ? ' · ' + E(e.items.map(i => i.desc).filter(Boolean).slice(0, 3).join(', ')) + (e.items.length > 3 ? ` +${e.items.length - 3} more` : '') : ''}${e.note ? ' · ' + E(e.note) : ''}</span>` }, { l: 'Type', v: e => isJob(e) ? `${U.pill('Job cost', 'warn')}${e.tobuy ? ' ' + U.pill(B.n(e.paidAmt) ? 'Part bought' : 'Approved to buy', '') : ''}<span class="sub">${E(jobOf(e))}</span>` : U.pill('Company', 'ok') }, { l: 'Receipt', v: e => `${e.rphoto ? U.thumb(e.rphoto, 'Receipt', 'rc') : ''}${e.receipt ? E(e.receipt) : e.rphoto ? 'Photo' : e.files?.length ? 'Files' : e.tobuy ? '<span class="muted">Not bought yet</span>' : U.pill('Missing', 'warn')}${e.files?.length ? `<span class="sub">${e.files.length} ${e.files.length === 1 ? 'file' : 'files'}</span>` : ''}` }, { l: 'Amount', r: 1, v: e => `<b>${B.money(e.amount)}</b>` }], list, 'Nothing here this month.')}</div></div>`;
   U.$$('[data-m]', root).forEach(b => (b.onclick = () => { xm = b.dataset.m; again(); }));
   U.$$('[data-xf]', root).forEach(b => (b.onclick = () => { xf = b.dataset.xf; again(); }));
   U.bindSearch(root, 'xq', v => U.filterRows(root, v));
-  U.rowClicks(root, id => B.expenseSheet(B.get('expenses', id), again));
+  U.rowClicks(root, id => { const e = B.get('expenses', id), jc = e.jc && B.jobcost.canSee() && B.get('jobcosts', e.jc); jc ? B.jobcost.open(jc.id, again) : B.expenseSheet(e, again); });
   U.$$('.rec', root).forEach(b => (b.onclick = () => { const e = B.get('expenses', b.dataset.id); B.expenseSheet({ payee: e.payee, cat: e.cat, kind: e.kind || 'company', division: e.division, method: e.method, amount: e.amount, repeat: true, vatIn: e.vatIn }, again); }));
   U.$('.add', root).onclick = () => B.expenseSheet({}, again);
   U.$('.bud', root)?.addEventListener('click', () => budgetSheet(again));
@@ -5812,7 +6115,7 @@ const expOf = (m, div) => B.round(B.D.expenses.filter(e => B.month(e.date) === m
 // what the work itself cost: trip running costs, goods received from suppliers and payroll. Profit is sales less these.
 const costOf = (m, div) => {
   const trips = !div || div === 'Logistics' ? B.D.trips.filter(t => B.month(t.depart) === m).reduce((s, t) => s + C.tripCost(t), 0) : 0;
-  const goods = !div || div === 'Supply' ? B.D.pos.filter(p => p.status === 'Received' && B.month(p.received || p.date) === m).reduce((s, p) => s + (p.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.cost), 0) + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0) : 0;
+  const goods = !div || div === 'Supply' ? B.D.pos.filter(p => p.status === 'Received' && B.month(p.received || p.date) === m && !B.jobcost.covers(p.order)).reduce((s, p) => s + (p.lines || []).reduce((t, l) => t + B.n(l.qty) * B.n(l.cost), 0) + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0) : 0;
   const pay = !div || div === 'Admin' ? B.D.payroll.filter(r => r.month === m).reduce((s, r) => s + r.lines.reduce((t, l) => t + B.n(l.cost), 0), 0) : 0;
   const jobs = B.D.expenses.filter(e => isJob(e) && !e.payroll && B.month(e.date) === m && (!div || e.division === div)).reduce((s, e) => s + B.n(e.amount), 0);
   return B.round(trips + goods + pay + jobs);
@@ -7193,10 +7496,10 @@ const atobSafe = k => { try { return atob(k.split('.')[1].replace(/-/g, '+').rep
 (()=>{
 /* The app frame: top bar with the section's page tabs, a floating icon rail for the sections, quick search, router with permission checks */
 const U = B.ui, E = B.esc;
-// sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
+// sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'a|b' = either one, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
   ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['checks', 'Checks', 'flag', '*'], ['files', 'Files', 'doc', '*'], ['approvals', 'Approvals', 'check', 'admin']]],
-  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['orders', 'Orders', 'cart', 'admin'], ['suppliers', 'Suppliers and buying', 'box', 'quotes', 'Suppliers'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
+  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['orders', 'Orders', 'cart', 'quotes|stock'], ['suppliers', 'Suppliers and buying', 'box', 'quotes', 'Suppliers'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', '*', 'Papers']]],
   ['People', 'people', [['people', 'Staff', 'people', 'people'], ['attendance', 'Attendance', 'id', 'admin'], ['work', 'Work', 'bolt', 'admin'], ['payroll', 'Payroll', 'cash', 'payroll']]],
@@ -7205,10 +7508,10 @@ const NAV = [
 ];
 const ALIAS = { receipts: 'invoices' };
 const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }])));
-B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : B.can(m) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
+B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : m.split('|').some(B.can) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length + B.jobcost.waiting().length : 0) : k === 'orders' ? (B.isAdmin() ? 0 : B.jobcost.badge()) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };

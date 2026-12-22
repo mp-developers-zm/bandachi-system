@@ -30,9 +30,9 @@ B.checks = () => {
   const byCat = {};
   D.expenses.forEach(e => (byCat[e.cat] = byCat[e.cat] || []).push(B.n(e.amount)));
   D.expenses.forEach(e => {
-    if (!e.receipt && !e.rphoto) add('warn', 'Expenses', `No receipt for ${B.money(e.amount)} · ${e.cat}`, `${e.payee || 'Unknown payee'}, ${B.d(e.date)}. Attach or note the receipt number.`, '#expenses', e.id);
+    if (!e.receipt && !e.rphoto && !e.tobuy && !(e.jc && e.files?.length)) add('warn', 'Expenses', `No receipt for ${B.money(e.amount)} · ${e.cat}`, `${e.payee || 'Unknown payee'}, ${B.d(e.date)}. Attach or note the receipt number.`, '#expenses', e.id);
     const list = byCat[e.cat], avg = list.reduce((s, v) => s + v, 0) / list.length;
-    if (list.length >= 4 && B.n(e.amount) > avg * 2.5) add('warn', 'Expenses', `Unusually large ${e.cat.toLowerCase()} expense`, `${B.money(e.amount)} on ${B.d(e.date)}, about ${Math.round(B.n(e.amount) / avg)} times the usual amount.`, '#expenses', e.id);
+    if (!e.jc && list.length >= 4 && B.n(e.amount) > avg * 2.5) add('warn', 'Expenses', `Unusually large ${e.cat.toLowerCase()} expense`, `${B.money(e.amount)} on ${B.d(e.date)}, about ${Math.round(B.n(e.amount) / avg)} times the usual amount.`, '#expenses', e.id);
     if (!B.n(e.amount)) add('bad', 'Expenses', 'Expense with no amount', `${e.cat}, ${B.d(e.date)}.`, '#expenses', e.id);
   });
   const dup = {};

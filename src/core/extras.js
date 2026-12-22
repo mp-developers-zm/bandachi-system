@@ -47,10 +47,10 @@ X.forecast = (count = 8) => {
   B.D.claims.filter(c => c.status === 'Approved').forEach(c => put('out', T, n(c.amount), `Claim ${c.no} · ${B.name('users', c.by)}`));
   // everyday running costs: the weekly average of the last 90 days, leaving out loans, salaries and job materials
   const since = B.addDays(T, -90), spent = re => B.D.expenses.filter(e => e.date >= since && e.date <= T && re.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
-  const running = B.D.expenses.filter(e => e.date >= since && e.date <= T && !/loan|salar|payroll|material|stock|purchase/i.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
+  const running = B.D.expenses.filter(e => e.date >= since && e.date <= T && !/loan|salar|payroll|material|stock|purchase|goods/i.test(e.cat)).reduce((t, e) => t + n(e.amount), 0) / 13;
   if (running > 0) rows.forEach(w => w.out.push({ what: 'Running costs (weekly average)', amount: r(running), date: w.f, sure: false }));
   // from week 5, after today's invoices are due: new work at the usual pace, with the materials it uses
-  const takings = B.D.payments.filter(p => p.date >= since && p.date <= T).reduce((t, p) => t + n(p.amount), 0) / 13, mats = spent(/material|stock|purchase/i);
+  const takings = B.D.payments.filter(p => p.date >= since && p.date <= T).reduce((t, p) => t + n(p.amount), 0) / 13, mats = spent(/material|stock|purchase|goods/i);
   rows.slice(4).forEach(w => { if (takings > 0) w.in.push({ what: 'New work at the usual pace (estimate)', amount: r(takings), date: w.f, sure: false }); if (mats > 0) w.out.push({ what: 'Materials for new work (estimate)', amount: r(mats), date: w.f, sure: false }); });
   let bal = n(B.D.settings.cashNow);
   rows.forEach(w => { w.inT = r(w.in.reduce((t, x) => t + x.amount, 0)); w.outT = r(w.out.reduce((t, x) => t + x.amount, 0)); bal = r(bal + w.inT - w.outT); w.bal = bal; });

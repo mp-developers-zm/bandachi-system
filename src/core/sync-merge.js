@@ -53,6 +53,8 @@ M.three = (c, base, mine, theirs, mAt, tAt) => {
   if (mine == null && theirs == null) return { out: null, clashes: [] };
   if (mine == null) return { out: theirs, clashes: [{ path: '', kind: 'restored' }] };
   if (theirs == null) return { out: mine, clashes: [{ path: '', kind: 'kept' }] };
+  // a job cost page made here with no costs in it never replaces the one others already filled in
+  if (c === 'jobcosts' && base == null && mine.status === 'To cost' && !(mine.lines || []).some(l => l.cost)) return { out: theirs, clashes: [] };
   return { out: val(c, base, mine, theirs, ctx, ''), clashes: ctx.clashes };
 };
 

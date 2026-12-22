@@ -15,6 +15,7 @@ P.all = () => {
   B.D.squotes.forEach(q => (q.lines || []).forEach(l => add(l.desc, l.product, l.price, q.date, q.supplier, 'Their quotation', q.ref || q.no, ['squote', q.id])));
   B.D.pos.forEach(p => (p.lines || []).forEach(l => add(l.desc, l.product, l.cost, p.date, p.supplier, p.status === 'Received' ? 'Bought' : 'Ordered', p.no, ['po', p.id])));
   (B.D.rfqs || []).forEach(r => (r.quotes || []).forEach(q => (r.items || []).forEach(it => add(it.desc, null, q.prices?.[it.id], r.date, q.supplier, 'Price request', r.no, ['rfq', r.id]))));
+  (B.D.jobcosts || []).forEach(j => (j.lines || []).forEach(l => { const g = j.bought?.[l.id]; if (g && B.n(l.qty) > 0) add(l.desc, l.product, B.round(B.n(g.paid) / B.n(l.qty)), g.date, l.supplier, 'Bought', j.no, ['jobcost', j.id]); }));
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 };
 P.of = (desc, product) => { const k = key(B.get('products', product)?.name || desc); return k ? P.all().filter(x => x.k === k || (product && x.product === product)) : []; };

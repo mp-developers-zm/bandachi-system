@@ -36,7 +36,7 @@ B.views.dashboard = root => {
   const me = B.me(), first = String(me?.name || '').split(' ')[0], h = new Date().getHours();
   const hi = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const m = B.month(B.today()), fin = B.sees('finance');
-  const items = [...C.alerts().filter(a => B.can(a.go.slice(1).split('/')[0]) || B.isAdmin()), ...B.checks().filter(c => c.k === 'bad').map(c => ({ ...c, ic: 'bolt' }))];
+  const items = [...C.alerts().filter(a => B.can(a.go.slice(1).split('/')[0]) || a.go === '#orders/cost' || B.isAdmin()), ...B.checks().filter(c => c.k === 'bad').map(c => ({ ...c, ic: 'bolt' }))];
   const onRoad = B.D.trips.filter(t => ['Loading', 'In transit'].includes(t.status)).length;
   const figs = [];
   if (fin) figs.push({ l: 'Sales this month', v: B.kshort(C.revenue(m)) }, { l: 'Money received', v: B.kshort(C.cashIn(m)) }, { l: 'Owed to us', v: B.kshort(C.owed()), hot: true });

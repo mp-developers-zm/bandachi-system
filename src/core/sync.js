@@ -41,6 +41,9 @@ S.boot = async () => {
   try { [state, m] = await Promise.race([Promise.all([IDB.get('state'), IDB.get('meta')]), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 4000))]); } catch { useIdb = false; }
   if (!state) { state = LS.get(B.KEY); if (!useIdb) m = LS.get(B.KEY + '-sync'); }
   if (m) meta = Object.assign(meta, m);
+  // a newer version keeps more kinds of record: fetch everything once, so records skipped by the old version arrive
+  if (m && meta.colls !== B.COLLS.length) { meta.cursor = ''; meta.cursors = {}; }
+  meta.colls = B.COLLS.length;
   S.conflicts = meta.conflicts; S.lastSync = meta.lastSync;
   S.preloaded = state;
   return state;
@@ -112,7 +115,7 @@ S.attachRef = (k, data, ref) => {
 B.fileSrc = f => (f?.data ? f.data : f?.ref ? '/_blob/' + encodeURIComponent(f.ref) : '');
 
 const label = (c, r) => { if (!r) return ''; const t = r.no || r.name || r.title || r.reg || r.subject || (r.text && String(r.text).slice(0, 40)) || r.date || r.id; return String(t); };
-const NAMES = { quotes: 'Quotation', invoices: 'Invoice', payments: 'Receipt', trips: 'Trip', clients: 'Client', staff: 'Staff', users: 'User', settings: 'Settings', tenders: 'Tender', projects: 'Project', expenses: 'Expense', jobs: 'Task', trucks: 'Truck', products: 'Stock item', enquiries: 'Enquiry', letters: 'Letter', runs: 'Congo run', hires: 'Hired truck', rfqs: 'Price request', inspections: 'Truck check', claims: 'Claim', petty: 'Petty cash', banklines: 'Bank line', incidents: 'Incident', equipment: 'Equipment' };
+const NAMES = { quotes: 'Quotation', invoices: 'Invoice', payments: 'Receipt', trips: 'Trip', clients: 'Client', staff: 'Staff', users: 'User', settings: 'Settings', tenders: 'Tender', projects: 'Project', expenses: 'Expense', jobs: 'Task', trucks: 'Truck', products: 'Stock item', enquiries: 'Enquiry', letters: 'Letter', runs: 'Congo run', hires: 'Hired truck', rfqs: 'Price request', inspections: 'Truck check', claims: 'Claim', petty: 'Petty cash', banklines: 'Bank line', incidents: 'Incident', equipment: 'Equipment', jobcosts: 'Job cost' };
 S.what = c => NAMES[c] || (c[0].toUpperCase() + c.slice(1));
 const note = (e, x, clashes, rec) => {
   clashes.forEach(cl => S.conflicts.unshift({ id: B.uid(), k: e.k, c: e.c, title: `${S.what(e.c)} ${label(e.c, rec)}`.trim(), path: cl.path, kind: cl.kind || 'field', mine: cl.mine, theirs: cl.theirs, kept: cl.kept, by: x.by || '', at: new Date().toISOString() }));

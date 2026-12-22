@@ -7,7 +7,7 @@ const O = B.orders = {};
 let tab = 'all', qs = '', side = 'client', sf = 'all';
 const KIND = { Open: 'warn', Invoiced: 'ok', Cancelled: '' };
 // orders saved before the approval step was removed (Draft, Waiting, Rejected, Approved) read as open or invoiced
-const state = o => o.status === 'Cancelled' ? 'Cancelled' : o.invoice || ['Invoiced', 'Approved'].includes(o.status) ? 'Invoiced' : 'Open';
+const state = O.state = o => o.status === 'Cancelled' ? 'Cancelled' : o.invoice || ['Invoiced', 'Approved'].includes(o.status) ? 'Invoiced' : 'Open';
 const soldAt = o => String(o.invoicedAt || o.approvedAt || '');
 const isImg = f => /^image\/(jpeg|png|webp|gif)$/.test(f?.type || '');
 const who = id => B.get('users', id)?.name || 'Someone';
@@ -15,7 +15,7 @@ const S = () => B.D.settings;
 
 O.late = o => !!o.need && o.need < B.today() && !o.delivered && state(o) !== 'Cancelled';
 // lines from stock asking for more than is on the shelf
-O.short = o => (o.lines || []).filter(l => l.product).map(l => ({ l, p: B.get('products', l.product) })).filter(x => x.p && B.n(x.l.qty) > B.n(x.p.stock));
+O.short = o => (o.lines || []).filter(l => l.product).map(l => ({ l, p: B.get('products', l.product) })).filter(x => x.p && B.jobcost.offShelf(o, x.l) > B.n(x.p.stock));
 const note = (o, t) => { (o.log = o.log || []).push({ at: new Date().toISOString(), by: B.session || '', t }); };
 
 const FIELDS = [
@@ -67,7 +67,7 @@ O.edit = (rec, after = () => {}) => {
     if (isNew) { o.no = 'ORD-' + B.pad(B.next('order'), 4); o.by = B.session || ''; note(o, 'Order made'); } else note(o, 'Order changed');
     if (memo) note(o, memo);
     o.status = state(o); delete o.reason;
-    B.put('orders', o); B.log(`Order ${o.no} saved`);
+    B.put('orders', o); B.jobcost.ensure(o); B.log(`Order ${o.no} saved`);
     sh.close(); after(); U.toast(isNew || !o.invoice ? `Order ${o.no} saved` : `Order ${o.no} saved. Its invoice was not changed.`);
     O.open(o.id, after);
   };
@@ -82,7 +82,7 @@ O.invoice = async (o, after = () => {}) => {
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
   const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
-  (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.n(l.qty); });
+  (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;
   note(o, `Invoice ${n} made`);
@@ -113,7 +113,7 @@ const buying = o => {
   const money = B.isAdmin() || B.sees('money');
   return `<h4 class="fsec" style="margin:20px 0 8px">Buying for this order</h4>
     ${U.table([{ l: 'Item', v: c => `<b>${E(c.l.desc)}</b>` }, { l: 'We sell at', r: 1, v: c => B.money(c.l.price) }, { l: 'Last bought at', r: 1, v: c => c.last ? `${B.money(c.last.price)}<span class="sub">${E(B.name('suppliers', c.last.supplier))} · ${B.d(c.last.date)}</span>` : '<span class="muted">No price yet</span>' }], cost, '')}
-    ${money && known.length ? `<p class="note ${sale - buy < 0 ? 'bad' : ''}" style="margin-top:10px">Expected profit: <b>${B.money(sale - buy)}</b> on ${known.length === cost.length ? 'all items' : `${known.length} of ${cost.length} items`} (selling ${B.money(sale)}, buying about ${B.money(buy)} before VAT, with freight, duty and clearing on imports).</p>` : ''}
+    ${money && known.length && !B.jobcost.started(B.jobcost.of(o.id)) ? `<p class="note ${sale - buy < 0 ? 'bad' : ''}" style="margin-top:10px">Expected profit: <b>${B.money(sale - buy)}</b> on ${known.length === cost.length ? 'all items' : `${known.length} of ${cost.length} items`} (selling ${B.money(sale)}, buying about ${B.money(buy)} before VAT, with freight, duty and clearing on imports).</p>` : ''}
     <div class="list" style="margin-top:10px">${sq.map(q => `<button class="li osq" data-id="${E(q.id)}"><span class="ic">${B.ic('quote')}</span><span class="t"><b>Quotation from ${E(B.name('suppliers', q.supplier))}</b><span>${E(q.ref || q.no)} · ${B.d(q.date)} · ${E(q.status)}</span></span></button>`).join('')}${po.map(p => `<button class="li opo" data-id="${E(p.id)}"><span class="ic">${B.ic('cart')}</span><span class="t"><b>${E(p.no)} to ${E(B.name('suppliers', p.supplier))}</b><span>${B.d(p.date)} · ${E(p.status)} · ${E(B.poOrigin ? B.poOrigin(p) : '')}${p.eta && p.status !== 'Received' ? ' · due ' + B.d(p.eta) : ''}</span></span></button>`).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm brq">${B.ic('plus')}Record a supplier quotation</button><button class="btn sm bpo">${B.ic('cart')}Order from a supplier</button></div>`;
 };
@@ -133,6 +133,7 @@ O.open = (id, after = () => {}) => {
     <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
     <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
     <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>
+    ${B.jobcost.section(o)}
     ${buying(o)}
     <h4 class="fsec" style="margin:20px 0 8px">History and notes</h4>
     <div class="otl">${[...(o.log || [])].reverse().map(x => `<div class="oti"><b>${E(x.t)}</b><span class="muted">${E(who(x.by))} · ${B.dt ? B.dt(x.at) : B.d(x.at.slice(0, 10))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
@@ -143,11 +144,12 @@ O.open = (id, after = () => {}) => {
   if (state(o) !== 'Cancelled' && !o.delivered) acts.push({ label: 'Mark delivered', icon: 'truck', fn: () => { o.delivered = B.today(); note(o, 'Delivered to the client'); B.put('orders', o); B.log(`Order ${o.no} delivered`); sh.close(); after(); O.open(o.id, after); } });
   if (iv) acts.push({ label: `Open invoice ${iv.no}`, icon: 'invoice', fn: go(() => B.openDoc('invoice', iv.id, after)) });
   acts.push({ label: 'Copy as a new order', icon: 'copy', fn: go(() => { const n = structuredClone(o); ['id', 'no', 'status', 'invoice', 'log', 'reason', 'delivered', 'approvedBy', 'approvedAt', 'invoicedBy', 'invoicedAt', 'quote', 'by'].forEach(k => delete n[k]); n.date = B.today(); n.need = ''; O.edit(n, after); }) });
-  if (state(o) === 'Open') acts.push({ label: 'Cancel this order', icon: 'x', fn: async () => { if (await U.dialog({ title: `Cancel ${o.no}?`, text: 'It stays in the list marked as cancelled.', ok: 'Cancel order', cancel: 'Keep it', danger: true })) { o.status = 'Cancelled'; note(o, 'Cancelled'); B.put('orders', o); B.log(`Order ${o.no} cancelled`); sh.close(); after(); } } });
+  if (state(o) === 'Open') acts.push({ label: 'Cancel this order', icon: 'x', fn: async () => { if (await U.dialog({ title: `Cancel ${o.no}?`, text: 'It stays in the list marked as cancelled.', ok: 'Cancel order', cancel: 'Keep it', danger: true })) { o.status = 'Cancelled'; note(o, 'Cancelled'); B.put('orders', o); if (B.jobcost.of(o.id)) B.jobcost.ensure(o); B.log(`Order ${o.no} cancelled`); sh.close(); after(); } } });
   const main = state(o) === 'Open' ? `<button class="btn dark inv">${B.ic('invoice')}Make the invoice</button>` : '';
   const sh = U.sheet({ title: `Order ${o.no}`, wide: true, body, foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span>${main}` });
   const el = sh.el;
   thumbs(el, files);
+  U.$('.jc-card', el).onclick = () => { const jc = B.jobcost.ensure(o); if (!jc) return; sh.close(); B.jobcost.started(jc) || jc.cancelled ? B.jobcost.open(jc.id, after) : B.jobcost.edit(jc.id, after); };
   U.$('.more-b', el).onclick = e => U.menu(e.currentTarget, acts);
   const blines = () => (o.lines || []).map(l => ({ desc: l.desc, product: l.product, qty: l.qty, price: B.prices.last(l.desc, l.product)?.price, cost: B.prices.last(l.desc, l.product)?.price }));
   const back = () => { after(); O.open(o.id, after); };
@@ -163,6 +165,7 @@ O.open = (id, after = () => {}) => {
   U.$('.inv', el)?.addEventListener('click', () => { if (!(o.lines || []).length) return U.toast('Add at least one line first'); sh.close(); O.invoice(o, after); });
 };
 
+const sides = on => { const w = B.jobcost.waiting().length; return U.tabs([['client', 'Client orders'], ['cost', `Job costs${w ? ' · ' + w : ''}`], ['supply', 'Supply orders']], on); };
 // supply orders: what we ordered from suppliers, in Zambia or from outside the country
 const supplyView = (root, again) => {
   const imp = p => p.origin === 'import', tot = p => (p.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.cost), 0), land = p => B.n(p.freight) + B.n(p.duty) + B.n(p.clearing);
@@ -172,7 +175,7 @@ const supplyView = (root, again) => {
   const list = all.filter(p => sf === 'all' || (sf === 'draft' && p.status === 'Draft') || (sf === 'open' && p.status === 'Ordered') || (sf === 'local' && !imp(p)) || (sf === 'import' && imp(p)) || (sf === 'way' && imp(p) && p.status !== 'Received') || (sf === 'got' && p.status === 'Received'));
   root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders: what clients ordered from us, and what we ordered from suppliers in Zambia and outside the country to supply it.', acts: `<button class="btn white add">${B.ic('plus')}New supply order</button>`,
     figs: [{ l: 'Supply orders not received', v: String(open.length), s: B.kshort(open.reduce((s, p) => s + tot(p) + land(p), 0)) }, { l: 'In Zambia', v: String(all.filter(p => !imp(p)).length) }, { l: 'Imported', v: String(all.filter(imp).length) }, { l: 'Imports on the way', v: String(way.length), s: way.filter(late).length ? `${way.filter(late).length} late` : '', hot: way.some(late) }] }) + `
-  <div class="content"><div class="tools bare">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'supply')}</div><div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['open', 'Ordered'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way'], ['got', 'Received']].map(([k, l]) => `<button class="chip ${k === sf ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>${U.searchBox('ss', qs, 'Search supply orders')}</div>
+  <div class="content"><div class="tools bare">${sides('supply')}</div><div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['open', 'Ordered'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way'], ['got', 'Received']].map(([k, l]) => `<button class="chip ${k === sf ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>${U.searchBox('ss', qs, 'Search supply orders')}</div>
   ${U.table([{ l: 'Order', v: p => `<b>${E(p.no)}</b><span class="sub">${p.client || p.order ? 'for ' + E(B.name('clients', p.client || B.get('orders', p.order)?.client)) : 'for stock'}${p.order ? ' · ' + E(B.name('orders', p.order, 'no')) : ''}</span>` }, { l: 'Supplier', v: p => `${E(B.name('suppliers', p.supplier))}<span class="sub">${E((p.lines || []).map(l => B.get('products', l.product)?.name || l.desc).filter(Boolean).slice(0, 2).join(', '))}</span>` },
     { l: 'From', v: p => imp(p) ? `${U.pill('Imported', 'warn')}<span class="sub">${E([p.country, p.ship].filter(Boolean).join(' · '))}</span>` : U.pill('In Zambia', 'ok') },
     { l: 'Date', v: p => `${B.d(p.date)}${imp(p) && p.eta && p.status !== 'Received' ? `<span class="sub">${late(p) ? '<b style="color:var(--bad)">late,</b> ' : ''}due ${B.d(p.eta)}</span>` : ''}` },
@@ -186,13 +189,16 @@ const supplyView = (root, again) => {
 
 B.views.orders = (root, arg) => {
   if (arg === 'supply') side = 'supply';
+  // staff put in job costs here; the orders themselves, with their selling prices, stay with the admin
+  if (arg === 'cost' || !B.isAdmin()) side = 'cost';
+  if (side === 'cost' && !(arg && B.get('orders', arg)) && arg !== 'new') return B.jobcost.view(root, () => { B.cur.arg = undefined; B.views.orders(root); }, B.isAdmin() ? `<div class="tools bare sidesw">${sides('cost')}</div>` : '') ?? U.$$('.sidesw [data-tab]', root).forEach(b => (b.onclick = () => { side = b.dataset.tab; B.cur.arg = undefined; B.views.orders(root); }));
   if (side === 'supply' && !(arg && B.get('orders', arg))) return supplyView(root, () => B.views.orders(root));
   const again = () => B.views.orders(root), all = [...B.D.orders].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.no).localeCompare(String(a.no)));
   const open = all.filter(o => state(o) === 'Open'), done = all.filter(o => state(o) === 'Invoiced'), late = all.filter(O.late), m = B.month(B.today());
   const list = { open, invoiced: done, late }[tab] || all;
   root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders. Save a client order with its documents and photos, then make its invoice with one tap.', acts: `<button class="btn white add">${B.ic('plus')}New client order</button>`,
     figs: [{ l: 'Open orders', v: String(open.length), s: B.kshort(open.reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Sales from orders this month', v: B.kshort(done.filter(o => soldAt(o).slice(0, 7) === m).reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Late', v: String(late.length), hot: late.length > 0 }] }) + `
-  <div class="content"><div class="tools bare sidesw">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'client')}</div><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['open', `Open${open.length ? ' · ' + open.length : ''}`], ['invoiced', 'Invoiced'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
+  <div class="content"><div class="tools bare sidesw">${sides('client')}</div><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['open', `Open${open.length ? ' · ' + open.length : ''}`], ['invoiced', 'Invoiced'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
   ${U.table([{ l: 'Order', v: o => `<b>${E(o.no)}</b><span class="sub">${E(o.ref ? 'PO ' + o.ref : B.d(o.date))}</span>` }, { l: 'Client', v: o => `${E(B.name('clients', o.client))}<span class="sub">${E(o.title || '')}</span>` }, { l: 'Needed by', v: o => o.need ? `${B.d(o.need)}${O.late(o) ? ' ' + U.pill('Late', 'bad') : o.delivered ? ' ' + U.pill('Delivered', 'ok') : ''}` : '' }, { l: 'Files', v: o => (o.files || []).length ? `${B.ic('doc')} ${(o.files || []).length}` : '' }, { l: 'Total', r: 1, v: o => B.money(C.totals(o).total) }, { l: 'Status', v: o => U.pill(state(o), KIND[state(o)]) }], list, 'No orders here.')}</div></div>`;
   U.$$('.sidesw [data-tab]', root).forEach(b => (b.onclick = () => { side = b.dataset.tab; again(); }));
   U.$$('.card [data-tab]', root).forEach(b => (b.onclick = () => { tab = b.dataset.tab; again(); }));

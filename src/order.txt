@@ -26,6 +26,7 @@ core/extras2
 core/books
 core/doc
 core/approve
+core/jobcost
 views/dashboard
 views/checks
 views/clients
@@ -34,6 +35,7 @@ views/sales
 views/sales-edit
 views/orders
 views/buying
+views/jobcost
 views/letters
 views/trips
 views/trip-view

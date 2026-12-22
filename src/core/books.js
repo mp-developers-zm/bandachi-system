@@ -27,7 +27,7 @@ BK.acc = code => BK.accounts().find(a => a.code === code) || { code, name: 'Acco
 BK.TYPES = { asset: 'Assets', liability: 'Liabilities', equity: 'Owners', income: 'Income', expense: 'Expenses' };
 const debitSide = t => t === 'asset' || t === 'expense';
 
-const EXP = { Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
+const EXP = { 'Goods for orders': '5000', Fuel: '5100', Repairs: '5130', Parts: '5130', Tyres: '5140', 'Hired trucks': '5150', Rent: '6100', 'Utilities & internet': '6110', Insurance: '6150', Tracking: '5160', 'Project materials': '5050', 'Freight & clearing': '5110', Office: '6120', Travel: '6130', 'Bank charges': '6140', Other: '6190', 'Petty cash': '6190', Salaries: '6000', 'Statutory payments': '6190', 'Professional fees': '6160', Allowances: '5120', Transport: '6130', Accommodation: '6130', Meals: '6190', 'Airtime & data': '6110' };
 const SALES = { Logistics: '4000', Supply: '4010', Projects: '4020' };
 const PKEY = { zra: '2200', sdl: '2230', napsa: '2210', nhima: '2220', wcf: '2240' };
 const cashAcc = how => (/cash/i.test(how || '') ? '1000' : /mobile|airtel|mtn|zamtel/i.test(how || '') ? '1020' : '1010');
@@ -39,7 +39,7 @@ BK.entries = () => {
   const D = B.D, C = B.calc, out = [], add = (date, ref, what, src, id, lines) => { lines = lines.filter(l => r(n(l.dr)) || r(n(l.cr))); if (lines.length && date) out.push({ date, ref, what, src, id, lines }); };
   const pettyClaims = new Set(D.petty.filter(p => p.claim).map(p => p.claim));
   D.invoices.filter(i => !i.void).forEach(i => {
-    const t = C.totals(i), cogs = r((i.lines || []).reduce((s, l) => { const p = l.product && B.get('products', l.product); return s + (p ? n(l.qty) * n(p.cost) : 0); }, 0));
+    const t = C.totals(i), cogs = r((i.lines || []).reduce((s, l) => { const p = l.product && B.get('products', l.product); return s + (p ? Math.max(0, n(l.qty) - B.jobcost.bought(i.order, l.product)) * n(p.cost) : 0); }, 0));
     add(i.date, i.no, `Invoice to ${B.name('clients', i.client)}`, 'invoices', i.id, [{ acc: '1100', dr: t.total }, { acc: SALES[i.division] || '4000', cr: t.sub }, { acc: '2100', cr: t.vat }, { acc: '5000', dr: cogs }, { acc: '1200', cr: cogs }]);
   });
   (D.cnotes || []).forEach(c => { const iv = B.get('invoices', c.invoice) || {}, sub = n(c.amount), vat = c.vat ? r(sub * VAT() / 100) : 0;
@@ -47,12 +47,13 @@ BK.entries = () => {
   D.payments.forEach(p => { const iv = B.get('invoices', p.invoice) || {}, wht = n(p.wht);
     add(p.date, p.no, `Receipt from ${B.name('clients', iv.client)}`, 'payments', p.id, [{ acc: cashAcc(p.method), dr: n(p.amount) }, { acc: '1350', dr: wht }, { acc: '1100', cr: r(n(p.amount) + wht) }]); });
   D.expenses.filter(e => e.cat !== 'Loan repayments').forEach(e => {
-    const amt = n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
+    // a job cost reaches the books when the goods are paid for, not when it is approved
+    const amt = e.jc && e.tobuy ? n(e.paidAmt) : n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
     let dr = EXP[e.cat] || '6190';
     // a job cost belongs with the cost of the work; a company expense never lowers the profit from the work
     if (!e.payroll) { if (e.kind === 'job') { if (dr >= '6000') dr = '5200'; } else if (dr < '6000') dr = /Fuel|Repairs|Parts|Tyres|Hired|Tracking/.test(e.cat || '') ? '6170' : '6190'; }
     if (e.payroll) dr = e.pkey ? (e.pkey.startsWith('p_') ? '2300' : PKEY[e.pkey] || '2200') : e.cat === 'Salaries' ? '2300' : /napsa/i.test(e.payee) ? '2210' : /nhima/i.test(e.payee) ? '2220' : /skills/i.test(e.payee) ? '2230' : /compensation/i.test(e.payee) ? '2240' : '2200';
-    add(e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
+    add((e.jc && e.paidOn) || e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
   });
   D.petty.filter(p => p.kind === 'in').forEach(p => add(p.date, 'Petty cash', p.what || 'Petty cash top-up', 'petty', p.id, [{ acc: '1030', dr: n(p.amount) }, { acc: '1010', cr: n(p.amount) }]));
   D.payroll.forEach(run => { const L = run.lines || [], s = f => r(L.reduce((t, l) => t + n(f(l)), 0));
@@ -61,7 +62,7 @@ BK.entries = () => {
       { acc: '2200', cr: s(l => l.paye) }, { acc: '2210', cr: s(l => n(l.napsa) + n(l.er?.napsa)) }, { acc: '2220', cr: s(l => n(l.nhima) + n(l.er?.nhima)) }, { acc: '2230', cr: s(l => l.er?.sdl) }, { acc: '2240', cr: s(l => l.er?.wcf) }, { acc: '2300', cr: s(l => l.net) }]); });
   D.loans.forEach(l => { add(l.start, l.account || 'Loan', `Loan from ${l.lender}`, 'loans', l.id, [{ acc: l.asset ? '1500' : '1010', dr: n(l.principal) }, { acc: '2400', cr: n(l.principal) }]);
     (l.pays || []).forEach((p, k) => add(p.date, l.account || 'Loan', `Loan payment to ${l.lender}`, 'loans', l.id + ':' + k, [{ acc: '2400', dr: n(p.principal) }, { acc: '6200', dr: n(p.interest) }, { acc: '1010', cr: r(n(p.principal) + n(p.interest)) }])); });
-  D.pos.filter(p => ['Received', 'Paid'].includes(p.status)).forEach(p => { const t = r((p.lines || []).reduce((s, l) => s + n(l.qty) * n(l.cost), 0));
+  D.pos.filter(p => ['Received', 'Paid'].includes(p.status) && !B.jobcost.covers(p.order, true)).forEach(p => { const t = r((p.lines || []).reduce((s, l) => s + n(l.qty) * n(l.cost), 0));
     add(p.received || p.date, p.no, `Stock from ${B.name('suppliers', p.supplier)}`, 'pos', p.id, [{ acc: '1200', dr: t }, { acc: '2000', cr: t }]); });
   (D.dnotes || []).forEach(d => { const sub = n(d.amount), vat = d.vat ? r(sub * VAT() / 100) : 0;
     add(d.date, d.no, `Debit note to ${B.name('suppliers', d.supplier)}`, 'dnotes', d.id, [{ acc: '2000', dr: r(sub + vat) }, { acc: d.acc || '1200', cr: sub }, { acc: '1300', cr: vat }]); });
