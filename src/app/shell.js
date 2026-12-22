@@ -17,7 +17,7 @@ const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }
 B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : B.can(m) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : k === 'orders' ? (B.isAdmin() ? B.orders.waiting().length : 0) : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };
