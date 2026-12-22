@@ -3461,7 +3461,7 @@ BK.DEFAULT = [
   ['5130', 'Truck repairs and parts', 'expense'], ['5140', 'Tyres', 'expense'], ['5150', 'Hired transport', 'expense'], ['5160', 'Tracking', 'expense'], ['5200', 'Other job costs', 'expense'],
   ['6000', 'Salaries and wages', 'expense'], ['6010', 'NAPSA, company share', 'expense'], ['6020', 'NHIMA, company share', 'expense'], ['6030', 'Skills levy', 'expense'], ['6040', "Workers' compensation", 'expense'],
   ['6100', 'Rent', 'expense'], ['6110', 'Utilities and internet', 'expense'], ['6120', 'Office', 'expense'], ['6130', 'Travel', 'expense'], ['6140', 'Bank charges', 'expense'],
-  ['6150', 'Insurance and licences', 'expense'], ['6160', 'Professional fees', 'expense'], ['6190', 'Other expenses', 'expense'], ['6200', 'Interest on loans', 'expense'], ['6300', 'Depreciation', 'expense']
+  ['6150', 'Insurance and licences', 'expense'], ['6170', 'Vehicle and running costs', 'expense'], ['6160', 'Professional fees', 'expense'], ['6190', 'Other expenses', 'expense'], ['6200', 'Interest on loans', 'expense'], ['6300', 'Depreciation', 'expense']
 ].map(([code, name, type]) => ({ code, name, type }));
 BK.accounts = () => { const own = B.D.settings.coa || []; const m = new Map(BK.DEFAULT.map(a => [a.code, a])); own.forEach(a => m.set(a.code, a)); return [...m.values()].sort((a, b) => a.code.localeCompare(b.code)); };
 BK.acc = code => BK.accounts().find(a => a.code === code) || { code, name: 'Account ' + code, type: 'expense' };
@@ -3490,7 +3490,8 @@ BK.entries = () => {
   D.expenses.filter(e => e.cat !== 'Loan repayments').forEach(e => {
     const amt = n(e.amount), vat = e.vatIn ? BK.vatOf(amt) : 0, from = e.cat === 'Petty cash' || pettyClaims.has(e.claim) || /petty/i.test(e.note || '') && /claim/i.test(e.note || '') && false ? '1030' : cashAcc(e.method);
     let dr = EXP[e.cat] || '6190';
-    if (e.kind === 'job' && dr >= '6000') dr = '5200'; // a job cost belongs with the cost of the work
+    // a job cost belongs with the cost of the work; a company expense never lowers the profit from the work
+    if (!e.payroll) { if (e.kind === 'job') { if (dr >= '6000') dr = '5200'; } else if (dr < '6000') dr = /Fuel|Repairs|Parts|Tyres|Hired|Tracking/.test(e.cat || '') ? '6170' : '6190'; }
     if (e.payroll) dr = e.pkey ? (e.pkey.startsWith('p_') ? '2300' : PKEY[e.pkey] || '2200') : e.cat === 'Salaries' ? '2300' : /napsa/i.test(e.payee) ? '2210' : /nhima/i.test(e.payee) ? '2220' : /skills/i.test(e.payee) ? '2230' : /compensation/i.test(e.payee) ? '2240' : '2200';
     add(e.date, e.receipt || 'Expense', `${e.payee || e.cat}${e.note ? ' · ' + e.note : ''}`, 'expenses', e.id, [{ acc: dr, dr: r(amt - vat) }, { acc: '1300', dr: vat }, { acc: from, cr: amt }]);
   });
