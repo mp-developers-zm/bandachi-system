@@ -19,7 +19,7 @@ B.openDoc = (kind, id, after = () => {}) => {
     acts.push({ label: 'Edit', icon: 'edit', fn: () => { sh.close(); B.editDoc('quote', r, after); } });
     if (r.status !== 'Invoiced') acts.push({ label: 'Turn into invoice', icon: 'invoice', fn: () => { sh.close(); B.quoteToInvoice(r, after); } });
     ['Sent', 'Accepted', 'Declined'].filter(s => s !== r.status && r.status !== 'Invoiced').forEach(s => acts.push({ label: `Mark ${s.toLowerCase()}`, icon: s === 'Declined' ? 'x' : 'check', fn: () => { r.status = s; B.save(); B.log(`Quotation ${r.no} marked ${s.toLowerCase()}`); sh.close(); after(); U.toast(`Marked ${s.toLowerCase()}`); } }));
-    if (B.orders && r.status !== 'Invoiced') acts.push({ label: 'Make an order from this', icon: 'cart', fn: () => { sh.close(); B.orders.fromQuote(r, after); } });
+    if (B.orders && B.isAdmin() && r.status !== 'Invoiced') acts.push({ label: 'Make an order from this', icon: 'cart', fn: () => { sh.close(); B.orders.fromQuote(r, after); } });
     acts.push({ label: 'Copy as a new quotation', icon: 'copy', fn: () => { sh.close(); const n = structuredClone(r); delete n.id; n.status = 'Draft'; n.date = B.today(); n.valid = B.addDays(B.today(), B.D.settings.quoteDays); B.editDoc('quote', n, after); } });
   }
   if (kind === 'invoice') {
