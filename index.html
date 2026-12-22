@@ -1217,6 +1217,13 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 @media print{.doc.draft::before{display:none}}
 .dmy{display:grid;grid-template-columns:1fr 1.25fr 1.25fr;gap:6px;width:100%}
 .dmy select{width:100%;min-width:0}
+
+/* orders: photo strip and history */
+.ogal{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.ogp{padding:0;border:1px solid var(--line,#e3e6ee);border-radius:12px;overflow:hidden;aspect-ratio:1;background:#f3f4f8;cursor:pointer}
+.ogp img{width:100%;height:100%;object-fit:cover;display:block}
+.otl{display:flex;flex-direction:column;gap:8px;border-left:2px solid var(--line,#e3e6ee);padding-left:12px}
+.oti{display:flex;flex-direction:column;font-size:14px}.oti .muted{font-size:12px}
 </style>
 </head>
 <body>
@@ -1251,7 +1258,7 @@ B.month = s => String(s || '').slice(0, 7);
 B.monthName = m => { const [y, mo] = m.split('-').map(Number); return `${MONL[mo - 1]} ${y}`; };
 B.initials = s => String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'files'];
+const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'orders', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'files'];
 B.COLLS = COLLS;
 let mem = null;
 // saving goes through the offline sync (core/sync): this device first, then the shared system when online
@@ -4149,6 +4156,7 @@ B.openDoc = (kind, id, after = () => {}) => {
     acts.push({ label: 'Edit', icon: 'edit', fn: () => { sh.close(); B.editDoc('quote', r, after); } });
     if (r.status !== 'Invoiced') acts.push({ label: 'Turn into invoice', icon: 'invoice', fn: () => { sh.close(); B.quoteToInvoice(r, after); } });
     ['Sent', 'Accepted', 'Declined'].filter(s => s !== r.status && r.status !== 'Invoiced').forEach(s => acts.push({ label: `Mark ${s.toLowerCase()}`, icon: s === 'Declined' ? 'x' : 'check', fn: () => { r.status = s; B.save(); B.log(`Quotation ${r.no} marked ${s.toLowerCase()}`); sh.close(); after(); U.toast(`Marked ${s.toLowerCase()}`); } }));
+    if (B.orders && r.status !== 'Invoiced') acts.push({ label: 'Make an order from this', icon: 'cart', fn: () => { sh.close(); B.orders.fromQuote(r, after); } });
     acts.push({ label: 'Copy as a new quotation', icon: 'copy', fn: () => { sh.close(); const n = structuredClone(r); delete n.id; n.status = 'Draft'; n.date = B.today(); n.valid = B.addDays(B.today(), B.D.settings.quoteDays); B.editDoc('quote', n, after); } });
   }
   if (kind === 'invoice') {
@@ -4228,6 +4236,7 @@ const S = () => B.D.settings;
 const lineRow = (l = {}) => `<div class="lrow" data-unit="${E(l.unit || '')}" data-product="${E(l.product || '')}"><div class="d"><input class="ld" value="${E(l.desc)}" placeholder="What is it" aria-label="Description"><input class="lx" value="${E(l.detail)}" placeholder="Details (optional)" aria-label="Details" style="margin-top:6px;font-size:13px;min-height:34px"></div>
   <input class="lq" inputmode="decimal" value="${E(l.qty ?? 1)}" aria-label="Quantity"><input class="lp" inputmode="decimal" value="${E(l.price ?? '')}" placeholder="0.00" aria-label="Unit price"><div class="tot num">0.00</div><button class="btn icon ghost lrm" aria-label="Remove line">${B.ic('x')}</button></div>`;
 
+B.lineRow = lineRow;
 B.editDoc = (kind, rec, after = () => {}) => {
   const isNew = !rec?.id, s = S();
   const r = rec ? structuredClone(rec) : {};
@@ -4357,6 +4366,189 @@ B.freightCalc = (after = () => {}) => {
 };
 
 })();
+/* views/orders */
+(()=>{
+/* Orders: staff draft an order, send it for approval, and the admin's approval turns it into a sale (an invoice).
+   Each order keeps its documents and photos, a stock check, a needed-by date with delivery, and a history with notes. */
+const U = B.ui, E = B.esc, C = B.calc;
+const O = B.orders = {};
+let tab = '', qs = '';
+const KIND = { Draft: '', Waiting: 'warn', Approved: 'ok', Rejected: 'bad', Cancelled: '' };
+const SHOW = { Draft: 'Draft', Waiting: 'Waiting for approval', Approved: 'Approved, sale made', Rejected: 'Sent back', Cancelled: 'Cancelled' };
+const isImg = f => /^image\/(jpeg|png|webp|gif)$/.test(f?.type || '');
+const who = id => B.get('users', id)?.name || 'Someone';
+const S = () => B.D.settings;
+
+O.waiting = () => B.D.orders.filter(o => o.status === 'Waiting');
+O.late = o => !!o.need && o.need < B.today() && !o.delivered && ['Draft', 'Waiting', 'Approved'].includes(o.status);
+// lines from stock asking for more than is on the shelf
+O.short = o => (o.lines || []).filter(l => l.product).map(l => ({ l, p: B.get('products', l.product) })).filter(x => x.p && B.n(x.l.qty) > B.n(x.p.stock));
+const note = (o, t) => { (o.log = o.log || []).push({ at: new Date().toISOString(), by: B.session || '', t }); };
+const canEdit = o => B.isAdmin() || ['Draft', 'Waiting', 'Rejected'].includes(o.status);
+
+const FIELDS = [
+  { t: 'h', l: 'Client and dates' },
+  { k: 'client', l: 'Client', t: 'sel', o: U.refOpts('clients'), req: true },
+  { k: 'ref', l: 'Their order (PO) number' },
+  { k: 'date', l: 'Order date', t: 'date', req: true },
+  { k: 'need', l: 'Needed by', t: 'date', hint: 'The order shows as late after this date until it is delivered.' },
+  { k: 'division', l: 'Part of the business', t: 'sel', o: ['Supply', 'Logistics', 'Projects'] },
+  { k: 'title', l: 'What it is for', ph: 'e.g. Drill rods for Konkola', wide: true },
+  { k: 'vat', l: `Add VAT`, t: 'check', wide: true },
+  { k: 'files', l: 'Documents and photos', t: 'files', wide: true, hint: 'The client\'s purchase order, drawings, photos of the goods. Photos, PDFs, Word or Excel, up to 10 MB each.' }
+];
+
+// make or change an order
+O.edit = (rec, after = () => {}) => {
+  const isNew = !rec?.id, r = rec ? structuredClone(rec) : {};
+  if (isNew) Object.assign(r, { date: B.today(), division: 'Supply', vat: S().vatDefault, lines: [{}], files: [], ...r });
+  if (!r.lines?.length) r.lines = [{}];
+  const stockOpts = B.D.products.map(p => `<option value="${E(p.id)}">${E(p.name)} · ${B.fmt(p.stock, 0)} in stock · K${B.fmt(p.price)}</option>`).join('');
+  const body = `${U.form(FIELDS, r)}<h4 class="fsec" style="margin:22px 0 10px">What they ordered</h4><div class="lines">${r.lines.map(B.lineRow).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm addl">${B.ic('plus')}Add a line</button>${B.D.products.length ? `<select class="addp" aria-label="Add from stock" style="max-width:300px;height:36px;border-radius:10px"><option value="">Add from stock…</option>${stockOpts}</select>` : ''}</div>
+    <div class="ord-short note warn" hidden style="margin-top:12px"></div>
+    <div class="totals" style="margin-top:16px"><span class="tsub"></span><span class="tvat"></span><b class="ttot num"></b></div>
+    <div style="margin-top:16px">${U.form([{ k: 'memo', l: 'Note with this change (shows in the order history)', wide: true }], {})}</div>`;
+  const admin = B.isAdmin();
+  const sh = U.sheet({ title: isNew ? 'New order' : `Edit order ${r.no}`, wide: true, body,
+    foot: `<button class="btn ghost newc">${B.ic('plus')}New client</button><span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn draft">Save as draft</button><button class="btn dark send">${admin ? 'Approve and make the sale' : 'Send for approval'}</button>` });
+  const el = sh.el, box = U.$('.lines', el);
+  const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
+  const sum = () => {
+    U.$$('.lrow', el).forEach(row => (U.$('.tot', row).textContent = B.fmt(B.n(U.$('.lq', row).value) * B.n(U.$('.lp', row).value))));
+    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked });
+    U.$('.tsub', el).textContent = `Subtotal K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
+    const sh2 = O.short({ lines: readLines() }), w = U.$('.ord-short', el);
+    w.hidden = !sh2.length; w.innerHTML = sh2.length ? `<b>Not enough in stock:</b> ${sh2.map(x => `${E(x.p.name)} (ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock)`).join('; ')}` : '';
+  };
+  el.addEventListener('input', sum); el.addEventListener('change', sum);
+  el.addEventListener('click', e => { const rm = e.target.closest('.lrm'); if (rm) { rm.closest('.lrow').remove(); if (!U.$('.lrow', el)) box.insertAdjacentHTML('beforeend', B.lineRow()); sum(); } });
+  U.$('.addl', el).onclick = () => { box.insertAdjacentHTML('beforeend', B.lineRow()); U.$('.lrow:last-child .ld', box).focus(); };
+  const ap = U.$('.addp', el);
+  if (ap) ap.onchange = () => { const p = B.get('products', ap.value); if (!p) return; const first = U.$('.lrow', el); if (first && !U.$('.ld', first).value && !U.$('.lp', first).value) first.remove(); box.insertAdjacentHTML('beforeend', B.lineRow({ desc: p.name, detail: p.sku, qty: 1, unit: p.unit, price: p.price, product: p.id })); ap.value = ''; sum(); };
+  U.$('.newc', el).onclick = () => B.clientSheet(null, c => { if (!c) return; const sel = U.$('#f_client', el); sel.insertAdjacentHTML('beforeend', `<option value="${E(c.id)}">${E(c.name)}</option>`); sel.value = c.id; });
+  U.$('.cancel', el).onclick = sh.close;
+  const save = async send => {
+    const o = U.read(el, FIELDS, r); if (!o) return;
+    o.lines = readLines();
+    if (send && !o.lines.length) { U.shake(box); U.toast('Add at least one line before sending the order'); return; }
+    const memo = (U.$('#f_memo', el)?.value || '').trim();
+    if (isNew) { o.no = 'ORD-' + B.pad(B.next('order'), 4); o.by = B.session || ''; note(o, 'Order started'); }
+    if (memo) note(o, memo);
+    if (send && admin) { sh.close(); return O.approve(o, after); }
+    o.status = send ? 'Waiting' : 'Draft';
+    if (!isNew) note(o, send ? 'Sent for approval' : 'Changed and kept as a draft'); else if (send) note(o, 'Sent for approval');
+    delete o.reason;
+    B.put('orders', o); B.log(`Order ${o.no} ${send ? 'sent for approval' : 'saved as a draft'}`);
+    sh.close(); after(); U.toast(send ? `Order ${o.no} sent to the admin for approval` : `Order ${o.no} saved in Drafts`);
+    O.open(o.id, after);
+  };
+  U.$('.draft', el).onclick = () => save(false);
+  U.$('.send', el).onclick = () => save(true);
+  sum();
+};
+
+// the admin approves: the order becomes a sale (an invoice), and stock goes down
+O.approve = async (o, after = () => {}) => {
+  if (!B.isAdmin()) return;
+  const short = O.short(o);
+  if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Approve and make the sale anyway?`, ok: 'Approve anyway' }))) { if (!B.get('orders', o.id)) { o.status = 'Draft'; B.put('orders', o); after(); } return; }
+  const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
+  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
+  (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.n(l.qty); });
+  if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
+  Object.assign(o, { status: 'Approved', invoice: iv.id, approvedBy: B.session || '', approvedAt: new Date().toISOString() }); delete o.reason;
+  note(o, `Approved. Sale made: invoice ${n}`);
+  B.put('orders', o); B.save(); B.log(`Order ${o.no} approved and turned into invoice ${n}`);
+  after(); U.toast(`Order ${o.no} approved. Invoice ${n} made.`);
+  B.openDoc('invoice', iv.id, after);
+};
+
+O.reject = async (o, after) => {
+  const v = await U.dialog({ title: `Send ${o.no} back?`, ok: 'Send back', danger: true, html: `<div class="form"><div class="f wide"><label for="oRs">What needs changing</label><input id="oRs" placeholder="e.g. Price for line 2 is too low"></div></div>` });
+  if (!v) return;
+  o.status = 'Rejected'; o.reason = (v.oRs || '').trim(); note(o, `Sent back${o.reason ? ': ' + o.reason : ''}`);
+  B.put('orders', o); B.log(`Order ${o.no} sent back`); after(); O.open(o.id, after);
+};
+
+// start an order from a quotation the client accepted
+O.fromQuote = (q, after = () => {}) => {
+  const open = B.D.orders.find(o => o.quote === q.id && o.status !== 'Cancelled');
+  if (open) { U.toast(`Order ${open.no} was already made from this quotation`); return O.open(open.id, after); }
+  O.edit({ client: q.client, quote: q.id, ref: q.ref, division: q.division, vat: q.vat, title: q.label || (q.from ? `${q.from} to ${q.to}` : ''), lines: structuredClone(q.lines || []), files: [] }, after);
+};
+
+const thumbs = (el, files) => files.forEach((f, i) => {
+  const img = U.$(`.ogal img[data-i="${i}"]`, el); if (!img) return;
+  if (f.sb) B.supa?.download(f.sb).then(b => { img.src = URL.createObjectURL(b); }).catch(() => { img.alt = 'Photo not reachable offline'; });
+  else { const s = B.fileSrc?.(f); if (s) img.src = s; }
+});
+
+// look at one order
+O.open = (id, after = () => {}) => {
+  const o = B.get('orders', id); if (!o) return;
+  const t = C.totals(o), files = o.files || [], pics = files.map((f, i) => [f, i]).filter(([f]) => isImg(f)), docs = files.map((f, i) => [f, i]).filter(([f]) => !isImg(f));
+  const short = o.status === 'Approved' ? [] : O.short(o), admin = B.isAdmin(), iv = o.invoice && B.get('invoices', o.invoice);
+  const body = `${o.status === 'Rejected' && o.reason ? `<div class="note bad" style="margin-bottom:14px"><b>Sent back by the admin:</b> ${E(o.reason)}</div>` : ''}
+    ${short.length ? `<div class="note warn" style="margin-bottom:14px"><b>Not enough in stock:</b> ${short.map(x => `${E(x.p.name)} (ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock)`).join('; ')}</div>` : ''}
+    ${U.dl([['Status', U.pill(SHOW[o.status] || o.status, KIND[o.status])], ['Client', E(B.name('clients', o.client))], o.ref && ['Their order number', E(o.ref)], ['Order date', B.d(o.date)],
+      o.need && ['Needed by', `${B.d(o.need)}${O.late(o) ? ' ' + U.pill('Late', 'bad') : ''}`], o.delivered && ['Delivered', B.d(o.delivered)], o.title && ['For', E(o.title)],
+      o.quote && ['From quotation', E(B.get('quotes', o.quote)?.no || '—')], iv && ['Sale', `Invoice ${E(iv.no)}`], ['Made by', E(who(o.by))]])}
+    <h4 class="fsec" style="margin:20px 0 8px">What they ordered</h4>
+    ${U.table([{ l: 'Item', v: l => `<b>${E(l.desc)}</b>${l.detail ? `<span class="sub">${E(l.detail)}</span>` : ''}` }, { l: 'Qty', r: 1, v: l => B.fmt(l.qty, 0) }, { l: 'Price', r: 1, v: l => B.money(l.price) }, { l: 'Amount', r: 1, v: l => B.money(B.n(l.qty) * B.n(l.price)) }], o.lines || [], 'No lines yet.')}
+    <div class="totals" style="margin-top:10px"><span>Subtotal ${B.money(t.sub)}</span><span>${t.vat ? 'VAT ' + B.money(t.vat) : 'No VAT'}</span><b class="num">${B.money(t.total)}</b></div>
+    <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
+    <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
+    <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>
+    <h4 class="fsec" style="margin:20px 0 8px">History and notes</h4>
+    <div class="otl">${[...(o.log || [])].reverse().map(x => `<div class="oti"><b>${E(x.t)}</b><span class="muted">${E(who(x.by))} · ${B.dt ? B.dt(x.at) : B.d(x.at.slice(0, 10))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</div>
+    <div class="onote" style="display:flex;gap:8px;margin-top:10px"><input class="onote-t" placeholder="Add a note, e.g. Client called to confirm" style="flex:1"><button class="btn onote-b">Add note</button></div>`;
+  const acts = [];
+  const go = fn => () => { sh.close(); fn(); };
+  if (canEdit(o) && o.status !== 'Cancelled') acts.push({ label: 'Edit', icon: 'edit', fn: go(() => O.edit(o, after)) });
+  if (o.status === 'Approved' && !o.delivered) acts.push({ label: 'Mark delivered', icon: 'truck', fn: () => { o.delivered = B.today(); note(o, 'Delivered to the client'); B.put('orders', o); B.log(`Order ${o.no} delivered`); sh.close(); after(); O.open(o.id, after); } });
+  if (iv) acts.push({ label: `Open invoice ${iv.no}`, icon: 'invoice', fn: go(() => B.openDoc('invoice', iv.id, after)) });
+  acts.push({ label: 'Copy as a new order', icon: 'copy', fn: go(() => { const n = structuredClone(o); ['id', 'no', 'status', 'invoice', 'log', 'reason', 'delivered', 'approvedBy', 'approvedAt', 'quote', 'by'].forEach(k => delete n[k]); n.date = B.today(); n.need = ''; O.edit(n, after); }) });
+  if (['Draft', 'Waiting', 'Rejected'].includes(o.status)) acts.push({ label: 'Cancel this order', icon: 'x', fn: async () => { if (await U.dialog({ title: `Cancel ${o.no}?`, text: 'It stays in the list marked as cancelled.', ok: 'Cancel order', cancel: 'Keep it', danger: true })) { o.status = 'Cancelled'; note(o, 'Cancelled'); B.put('orders', o); B.log(`Order ${o.no} cancelled`); sh.close(); after(); } } });
+  const main = o.status === 'Waiting' && admin ? `<button class="btn rej">Send back</button><button class="btn dark apv">${B.ic('check')}Approve and make the sale</button>`
+    : ['Draft', 'Rejected'].includes(o.status) ? (admin ? `<button class="btn dark apv">${B.ic('check')}Approve and make the sale</button>` : `<button class="btn dark snd">Send for approval</button>`) : '';
+  const sh = U.sheet({ title: `Order ${o.no}`, wide: true, body, foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span>${main}` });
+  const el = sh.el;
+  thumbs(el, files);
+  U.$('.more-b', el).onclick = e => U.menu(e.currentTarget, acts);
+  el.addEventListener('click', e => { const b = e.target.closest('.ogp, .ogd'); if (b) { const f = files[+b.dataset.f]; B.viewFile(f, f.name || 'File'); } });
+  // files added here are saved on the order straight away
+  const hid = U.$('[data-att] input[type=hidden]', el);
+  hid.addEventListener('change', () => { let add = []; try { add = JSON.parse(hid.value || '[]'); } catch {} if (!add.length) return; o.files = [...(o.files || []), ...add].slice(0, 24); note(o, `Added ${add.length === 1 ? add[0].name : add.length + ' files'}`); B.put('orders', o); sh.close(); after(); O.open(o.id, after); U.toast('Saved on the order'); });
+  const addNote = () => { const i = U.$('.onote-t', el), v = i.value.trim(); if (!v) return; note(o, v); B.put('orders', o); sh.close(); O.open(o.id, after); };
+  U.$('.onote-b', el).onclick = addNote; U.$('.onote-t', el).onkeydown = e => { if (e.key === 'Enter') addNote(); };
+  U.$('.apv', el)?.addEventListener('click', go(() => O.approve(o, after)));
+  U.$('.rej', el)?.addEventListener('click', go(() => O.reject(o, after)));
+  U.$('.snd', el)?.addEventListener('click', () => { if (!(o.lines || []).length) return U.toast('Add at least one line first'); o.status = 'Waiting'; delete o.reason; note(o, 'Sent for approval'); B.put('orders', o); B.log(`Order ${o.no} sent for approval`); sh.close(); after(); U.toast(`Order ${o.no} sent to the admin`); });
+};
+
+B.views.orders = (root, arg) => {
+  const again = () => B.views.orders(root), all = [...B.D.orders].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.no).localeCompare(String(a.no)));
+  const wait = all.filter(o => o.status === 'Waiting'), drafts = all.filter(o => ['Draft', 'Rejected'].includes(o.status)), late = all.filter(O.late), m = B.month(B.today());
+  if (!tab) tab = B.isAdmin() && wait.length ? 'waiting' : 'all';
+  const list = { drafts, waiting: wait, approved: all.filter(o => o.status === 'Approved'), late, all }[tab] || all;
+  root.innerHTML = U.band({ title: 'Orders', sub: 'Draft an order, attach the client\'s documents and photos, and send it for approval. Once the admin approves it, it becomes a sale with its invoice.', acts: `<button class="btn white add">${B.ic('plus')}New order</button>`,
+    figs: [{ l: 'Drafts', v: String(drafts.length) }, { l: 'Waiting for approval', v: String(wait.length), s: B.kshort(wait.reduce((s, o) => s + C.totals(o).total, 0)), hot: B.isAdmin() && wait.length > 0 }, { l: 'Sales from orders this month', v: B.kshort(all.filter(o => o.status === 'Approved' && String(o.approvedAt || '').slice(0, 7) === m).reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Late', v: String(late.length), hot: late.length > 0 }] }) + `
+  <div class="content"><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['drafts', `Drafts${drafts.length ? ' · ' + drafts.length : ''}`], ['waiting', `Waiting${wait.length ? ' · ' + wait.length : ''}`], ['approved', 'Approved'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
+  ${U.table([{ l: 'Order', v: o => `<b>${E(o.no)}</b><span class="sub">${E(o.ref ? 'PO ' + o.ref : B.d(o.date))}</span>` }, { l: 'Client', v: o => `${E(B.name('clients', o.client))}<span class="sub">${E(o.title || '')}</span>` }, { l: 'Needed by', v: o => o.need ? `${B.d(o.need)}${O.late(o) ? ' ' + U.pill('Late', 'bad') : o.delivered ? ' ' + U.pill('Delivered', 'ok') : ''}` : '' }, { l: 'Files', v: o => (o.files || []).length ? `${B.ic('doc')} ${(o.files || []).length}` : '' }, { l: 'Total', r: 1, v: o => B.money(C.totals(o).total) }, { l: 'Status', v: o => U.pill(SHOW[o.status] || o.status, KIND[o.status]) }], list, tab === 'drafts' ? 'No drafts. Orders saved as a draft wait here.' : 'No orders here.')}</div></div>`;
+  U.bindTabs(root, t => { tab = t; again(); });
+  U.bindSearch(root, 'os', v => { qs = v; U.filterRows(root, v); }); U.filterRows(root, qs);
+  U.rowClicks(root, id => O.open(id, again));
+  U.$('.add', root).onclick = () => O.edit(null, again);
+  if (arg === 'new') O.edit(null, again); else if (arg && B.get('orders', arg)) O.open(arg, again);
+};
+
+// the admin sees waiting orders among the alerts
+const alerts = B.calc?.alerts;
+if (alerts) B.calc.alerts = () => { const a = alerts(); const n = B.isAdmin() ? O.waiting().length : 0; if (n) a.unshift({ k: 'warn', ic: 'cart', t: `${n} ${n === 1 ? 'order' : 'orders'} to approve`, s: 'Approve them to make the sales', go: '#orders' }); return a; };
+
+})();
+
 /* views/letters */
 (()=>{
 /* Letters on the company headed paper */
@@ -5106,14 +5298,34 @@ B.views.tenders = (root, arg) => {
 /* Compliance papers: every certificate and licence with its expiry, so nothing runs out before a tender */
 const U = B.ui, E = B.esc, C = B.calc;
 const DF = [{ k: 'name', l: 'Paper', req: true, wide: true }, { k: 'issuer', l: 'Issued by' }, { k: 'ref', l: 'Number or reference' }, { k: 'issued', l: 'Issued on', t: 'date' }, { k: 'expires', l: 'Expires on', t: 'date', hint: 'Leave empty if it never expires.' }, { k: 'files', l: 'Copy of the paper', t: 'files', wide: true, hint: 'A scan, photo or PDF of the certificate or licence, up to 10 MB each. Upload the new copy here when it is renewed.' }, { k: 'notes', l: 'Notes', t: 'area', wide: true }];
+// truck papers: everyone can renew the dates and upload copies; the rest of the truck stays with Fleet
+let ctab = 'company';
+const PK = [['roadTax', 'Road tax'], ['insurance', 'Insurance'], ['fitness', 'Fitness'], ['permit', 'Carrier permit']];
+const TP = [...PK.map(([k, l]) => ({ k, l: `${l} expires`, t: 'date' })), { k: 'paperFiles', l: 'Copies of the papers', t: 'files', wide: true, hint: 'Scans or photos of the road tax disc, insurance, fitness certificate and permit, up to 10 MB each.' }];
+const truckPapers = (root, again) => {
+  const trucks = [...B.D.trucks].sort((a, b) => String(a.reg).localeCompare(String(b.reg)));
+  const worst = t => PK.map(([k]) => C.expiry(t[k])[1]).reduce((w, k) => k === 'bad' ? 'bad' : k === 'warn' && w !== 'bad' ? 'warn' : w, 'ok');
+  return `<div class="card">${U.table([{ l: 'Truck', v: t => `<b>${E(t.reg)}</b><span class="sub">${E(t.model || '')}</span>` },
+    ...PK.map(([k, l]) => ({ l, v: t => t[k] ? U.pill(C.expiry(t[k])[1] === 'ok' ? B.d(t[k]) : C.expiry(t[k])[0], C.expiry(t[k])[1]) : U.pill('Not set', 'warn') })),
+    { l: 'Copies', v: t => (t.paperFiles || []).length ? U.pill(`${t.paperFiles.length} file${t.paperFiles.length > 1 ? 's' : ''}`, 'ok') : U.pill('No copy', 'warn') }], trucks.map(t => ({ ...t, _k: worst(t) })), 'No trucks yet. They are added in Fleet.')}</div>`;
+};
 B.views.compliance = root => {
-  const again = () => B.views.compliance(root), docs = [...B.D.docs].sort((a, b) => (a.expires || '9999').localeCompare(b.expires || '9999'));
+  const again = () => B.views.compliance(root);
+  if (ctab === 'trucks') {
+    const bad = B.D.trucks.filter(t => PK.some(([k]) => C.expiry(t[k])[1] === 'bad')).length, soon = B.D.trucks.filter(t => PK.some(([k]) => C.expiry(t[k])[1] === 'warn')).length;
+    root.innerHTML = U.band({ title: 'Truck papers', sub: 'Road tax, insurance, fitness and carrier permits for every truck. Everyone can renew the dates and upload the copies; the rest of each truck is kept in Fleet.', figs: [{ l: 'Trucks', v: String(B.D.trucks.length) }, { l: 'With an expired paper', v: String(bad), hot: bad > 0 }, { l: 'Expiring this month', v: String(soon) }] }) + `<div class="content"><div class="tools bare">${U.tabs([['company', 'Company papers'], ['trucks', 'Truck papers']], ctab)}</div>${truckPapers(root, again)}</div>`;
+    U.bindTabs(root, t => { ctab = t; again(); });
+    U.rowClicks(root, id => U.edit({ title: `Papers for ${B.get('trucks', id).reg}`, fields: TP, rec: B.get('trucks', id), coll: 'trucks', onSave: again, del: false }));
+    return;
+  }
+  const docs = [...B.D.docs].sort((a, b) => (a.expires || '9999').localeCompare(b.expires || '9999'));
   const st = docs.map(d => C.expiry(d.expires)[1]), bad = st.filter(k => k === 'bad').length, soon = st.filter(k => k === 'warn').length;
   const open = B.D.tenders.filter(t => ['Found', 'Preparing'].includes(t.status));
   root.innerHTML = U.band({ title: 'Compliance papers', sub: 'Bandachi\'s certificates and licences. Everyone can add a paper, upload its copy and update it; only the admin can delete one. Anything expiring within a month shows in Checks, and tenders warn when a paper they need will not be valid on closing day.', acts: `<button class="btn white add">${B.ic('plus')}Add a paper</button>`,
     figs: [{ l: 'Papers', v: String(docs.length) }, { l: 'Expired', v: String(bad), hot: bad > 0 }, { l: 'Expiring this month', v: String(soon) }] }) + `
-  <div class="content"><div class="card">${U.table([{ l: 'Paper', v: d => `<b>${E(d.name)}</b><span class="sub">${E(d.issuer || '')}${d.ref ? ' · ' + E(d.ref) : ''}</span>` }, { l: 'Copy', v: d => (d.files || []).length ? U.pill(`${d.files.length} file${d.files.length > 1 ? 's' : ''}`, 'ok') : U.pill('No copy', 'warn') }, { l: 'Status', v: d => { const [t, k] = C.expiry(d.expires); return U.pill(t, k); } },
+  <div class="content"><div class="tools bare">${U.tabs([['company', 'Company papers'], ['trucks', 'Truck papers']], ctab)}</div><div class="card">${U.table([{ l: 'Paper', v: d => `<b>${E(d.name)}</b><span class="sub">${E(d.issuer || '')}${d.ref ? ' · ' + E(d.ref) : ''}</span>` }, { l: 'Copy', v: d => (d.files || []).length ? U.pill(`${d.files.length} file${d.files.length > 1 ? 's' : ''}`, 'ok') : U.pill('No copy', 'warn') }, { l: 'Status', v: d => { const [t, k] = C.expiry(d.expires); return U.pill(t, k); } },
     { l: 'Needed by', v: d => { const n = open.filter(t => (t.need || []).includes(d.name)).length; return n ? `${n} open tender${n > 1 ? 's' : ''}` : ''; } }], docs)}</div></div>`;
+  U.bindTabs(root, t => { ctab = t; again(); });
   U.rowClicks(root, id => U.edit({ title: B.get('docs', id).name, fields: DF, rec: B.get('docs', id), coll: 'docs', onSave: again, del: B.isAdmin() }));
   U.$('.add', root).onclick = () => U.edit({ title: 'New paper', fields: DF, rec: {}, coll: 'docs', onSave: again });
 };
@@ -6659,7 +6871,7 @@ const U = B.ui, E = B.esc;
 // sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
   ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['checks', 'Checks', 'flag', '*'], ['files', 'Files', 'doc', '*'], ['approvals', 'Approvals', 'check', 'admin']]],
-  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
+  ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['orders', 'Orders', 'cart', 'quotes'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', '*', 'Papers']]],
   ['People', 'people', [['people', 'Staff', 'people', 'people'], ['attendance', 'Attendance', 'id', 'admin'], ['work', 'Work', 'bolt', 'admin'], ['payroll', 'Payroll', 'cash', 'payroll']]],
@@ -6671,7 +6883,7 @@ const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }
 B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : B.can(m) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length : 0) : k === 'orders' ? (B.isAdmin() ? B.orders.waiting().length : 0) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };

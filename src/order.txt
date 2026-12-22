@@ -32,6 +32,7 @@ views/clients
 views/inv-split
 views/sales
 views/sales-edit
+views/orders
 views/letters
 views/trips
 views/trip-view

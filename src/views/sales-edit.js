@@ -7,6 +7,7 @@ const S = () => B.D.settings;
 const lineRow = (l = {}) => `<div class="lrow" data-unit="${E(l.unit || '')}" data-product="${E(l.product || '')}"><div class="d"><input class="ld" value="${E(l.desc)}" placeholder="What is it" aria-label="Description"><input class="lx" value="${E(l.detail)}" placeholder="Details (optional)" aria-label="Details" style="margin-top:6px;font-size:13px;min-height:34px"></div>
   <input class="lq" inputmode="decimal" value="${E(l.qty ?? 1)}" aria-label="Quantity"><input class="lp" inputmode="decimal" value="${E(l.price ?? '')}" placeholder="0.00" aria-label="Unit price"><div class="tot num">0.00</div><button class="btn icon ghost lrm" aria-label="Remove line">${B.ic('x')}</button></div>`;
 
+B.lineRow = lineRow;
 B.editDoc = (kind, rec, after = () => {}) => {
   const isNew = !rec?.id, s = S();
   const r = rec ? structuredClone(rec) : {};
