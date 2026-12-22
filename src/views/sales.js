@@ -17,6 +17,7 @@ B.openDoc = (kind, id, after = () => {}) => {
   const acts = [];
   if (kind === 'quote') {
     acts.push({ label: 'Edit', icon: 'edit', fn: () => { sh.close(); B.editDoc('quote', r, after); } });
+    if (B.can('quotes')) acts.push({ label: 'Edit terms', icon: 'edit', fn: () => { sh.close(); B.editTerms(r, after); } });
     if (r.status !== 'Invoiced') acts.push({ label: 'Turn into invoice', icon: 'invoice', fn: () => { sh.close(); B.quoteToInvoice(r, after); } });
     ['Sent', 'Accepted', 'Declined'].filter(s => s !== r.status && r.status !== 'Invoiced').forEach(s => acts.push({ label: `Mark ${s.toLowerCase()}`, icon: s === 'Declined' ? 'x' : 'check', fn: () => { r.status = s; B.save(); B.log(`Quotation ${r.no} marked ${s.toLowerCase()}`); sh.close(); after(); U.toast(`Marked ${s.toLowerCase()}`); } }));
     if (B.orders && B.isAdmin() && r.status !== 'Invoiced') acts.push({ label: 'Make an order from this', icon: 'cart', fn: () => { sh.close(); B.orders.fromQuote(r, after); } });
@@ -33,6 +34,8 @@ B.openDoc = (kind, id, after = () => {}) => {
   const sh = U.sheet({ title: `${{ quote: 'Quotation', invoice: 'Invoice', receipt: 'Receipt' }[kind]} ${r.no}`, wide: true, body: B.docView(html),
     foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span><button class="btn wa">${B.ic('whats')}Copy message</button><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
   const fit = () => B.fitDoc(U.$('.docwrap', sh.el)); requestAnimationFrame(fit); addEventListener('resize', fit, { once: true });
+  // tap the terms on the quotation to change them (the Edit mark is on screen only, never printed)
+  if (kind === 'quote' && B.can('quotes')) { sh.el.classList.add('terms-ed'); sh.el.addEventListener('click', e => { if (e.target.closest('.doc .terms')) { sh.close(); B.editTerms(r, after); } }); }
   U.$('.pr', sh.el).onclick = () => B.print(html);
   U.$('.wa', sh.el).onclick = () => U.copy(waText(kind, r), 'Message copied. Paste it into WhatsApp or an email.');
   U.$('.more-b', sh.el).onclick = e => U.menu(e.currentTarget, acts);

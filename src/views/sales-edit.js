@@ -8,6 +8,48 @@ const lineRow = (l = {}) => `<div class="lrow" data-unit="${E(l.unit || '')}" da
   <input class="lq" inputmode="decimal" value="${E(l.qty ?? 1)}" aria-label="Quantity"><input class="lp" inputmode="decimal" value="${E(l.price ?? '')}" placeholder="0.00" aria-label="Unit price"><div class="tot num">0.00</div><button class="btn icon ghost lrm" aria-label="Remove line">${B.ic('x')}</button></div>`;
 
 B.lineRow = lineRow;
+
+// the terms box: it opens with the words that will print, and keeps the VAT and fuel lines in step with the rest of the form
+const termsField = { k: 'terms', l: 'Terms (one per line)', t: 'area', wide: true, hint: 'Change, add or remove any line. The words before the first full stop print in bold.' };
+const termsForm = r => `<div class="tform">${U.form([termsField], { terms: r.terms || B.usualTerms(r) })}<button type="button" class="btn sm ghost tusual">Use the usual terms</button></div>`;
+const tidy = t => String(t || '').split('\n').map(x => x.trim()).filter(Boolean).join('\n');
+// the usual terms are kept as empty, so they still follow the days and VAT rate in Settings
+const termsOf = (el, o) => { const t = tidy(U.$('#f_terms', el).value); return t === tidy(B.usualTerms(o)) ? '' : t; };
+const bindTerms = (el, now) => {
+  const ta = U.$('#f_terms', el), label = l => l.split('.')[0].trim().toLowerCase();
+  let was = B.usualTerms(now());
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(120, ta.scrollHeight + 4) + 'px'; };
+  const sync = () => {
+    const is = B.usualTerms(now());
+    if (is !== was) {
+      const a = was.split('\n'), b = is.split('\n'), gone = a.filter(l => !b.includes(l)), come = b.filter(l => !a.includes(l));
+      if (tidy(ta.value) === tidy(was)) ta.value = is;
+      else {
+        const keep = tidy(ta.value).split('\n').filter(l => l && !gone.some(g => g === l || (label(g) === 'vat' && label(l) === 'vat')));
+        ta.value = [...keep, ...come.filter(c => !keep.some(l => label(l) === label(c)))].join('\n');
+      }
+      was = is;
+    }
+    fit();
+  };
+  el.addEventListener('input', sync); el.addEventListener('change', sync);
+  U.$('.tusual', el).onclick = () => { ta.value = B.usualTerms(now()); fit(); };
+  requestAnimationFrame(fit);
+};
+
+// change only the terms of a saved quotation, from the quotation itself
+B.editTerms = (r, after = () => {}) => {
+  const sh = U.sheet({ title: `Terms on quotation ${r.no}`, wide: true, body: termsForm(r), foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">Save terms</button>` });
+  bindTerms(sh.el, () => r);
+  U.live(sh, () => B.doc('quote', { ...r, terms: termsOf(sh.el, r) }));
+  U.$('.cancel', sh.el).onclick = () => { sh.close(); B.openDoc('quote', r.id, after); };
+  U.$('.save', sh.el).onclick = () => {
+    const q = B.get('quotes', r.id); if (!q) { sh.close(); U.toast('That quotation is no longer here'); return; }
+    const t = termsOf(sh.el, q);
+    if (t !== (q.terms || '')) { q.terms = t; B.save(); B.log(`Terms changed on quotation ${q.no}`); U.toast('Terms saved'); }
+    sh.close(); after(); B.openDoc('quote', q.id, after);
+  };
+};
 B.editDoc = (kind, rec, after = () => {}) => {
   const isNew = !rec?.id, s = S();
   const r = rec ? structuredClone(rec) : {};
@@ -37,7 +79,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
   const body = `${U.form(fields, r)}<h4 class="fsec" style="margin:22px 0 10px">Lines</h4><div class="lines">${r.lines.map(lineRow).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm addl">${B.ic('plus')}Add a line</button>${B.can('stock') || B.isAdmin() ? `<select class="addp" aria-label="Add from stock" style="max-width:280px;height:36px;border-radius:10px"><option value="">Add from stock…</option>${stockOpts}</select>` : ''}</div>
     <div class="totals" style="margin-top:16px"><span class="tsub"></span><span class="tvat"></span><b class="ttot num"></b></div>
-    ${kind === 'quote' ? `<div style="margin-top:16px">${U.form([{ k: 'terms', l: 'Terms, one per line. Leave empty for the usual terms.', t: 'area', wide: true }], r)}</div>` : ''}`;
+    ${kind === 'quote' ? `<div style="margin-top:16px">${termsForm(r)}</div>` : ''}`;
   const sh = U.sheet({ title: isNew ? (kind === 'quote' ? 'New quotation' : 'New invoice') : `Edit ${r.no}`, wide: true, body, foot: `<button class="btn ghost newc">${B.ic('plus')}New client</button><span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">${isNew ? 'Create' : 'Save'}</button>` });
   const el = sh.el, box = U.$('.lines', el);
   const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
@@ -54,7 +96,8 @@ B.editDoc = (kind, rec, after = () => {}) => {
   U.$('.newc', el).onclick = () => B.clientSheet(null, c => { if (!c) return; const sel = U.$('#f_client', el); sel.insertAdjacentHTML('beforeend', `<option value="${E(c.id)}">${E(c.name)}</option>`); sel.value = c.id; });
   U.$('.cancel', el).onclick = sh.close;
   U.$('.save', el).onclick = () => {
-    const o = U.read(el, kind === 'quote' ? [...fields, { k: 'terms', t: 'area' }] : fields, r); if (!o) return;
+    const o = U.read(el, fields, r); if (!o) return;
+    if (kind === 'quote') o.terms = termsOf(el, o);
     o.lines = readLines();
     if (kind === 'quote') { const kd = U.$('#f_km', el)?.dataset.src; if (kd) o.kmSrc = kd === 'typed' ? 'typed' : 'osm'; if (o.kmSrc === 'typed') delete o.mins; }
     if (!o.lines.length) { U.shake(box); U.toast('Add at least one line with an amount'); return; }
@@ -74,10 +117,11 @@ B.editDoc = (kind, rec, after = () => {}) => {
     B.openDoc(kind, o.id, after);
   };
   sum();
+  if (kind === 'quote') bindTerms(el, () => U.peek(el, fields, r));
   if (kind === 'quote') B.roads.attach(el, { onFound: rt => { r.mins = rt.mins; r.kmSrc = rt.src === 'typed' ? 'typed' : 'osm'; const sk = U.$('#f_showKm', el); if (sk && !r.id) sk.checked = true; el.dispatchEvent(new Event('input', { bubbles: true })); } });
   // the finished quotation or invoice, beside the form
   const peekNo = () => (U.$('#f_no', el)?.value || '').trim() || r.no || (kind === 'quote' ? B.pad((B.D.counters.quote || 0) + 1, 6) : 'INV-' + ((B.D.counters.invoice || 0) + 1));
-  U.live(sh, () => { const o = U.peek(el, kind === 'quote' ? [...fields, { k: 'terms', t: 'area' }] : fields, r); o.lines = readLines(); if (!o.lines.length) o.lines = [{ desc: 'Your first line shows here', qty: 1, price: 0 }]; o.no = peekNo(); if (o.vat === undefined) o.vat = false; return B.doc(kind, o); });
+  U.live(sh, () => { const o = U.peek(el, fields, r); if (kind === 'quote') o.terms = termsOf(el, o); o.lines = readLines(); if (!o.lines.length) o.lines = [{ desc: 'Your first line shows here', qty: 1, price: 0 }]; o.no = peekNo(); if (o.vat === undefined) o.vat = false; return B.doc(kind, o); });
 };
 
 B.quoteToInvoice = (q, after) => {

@@ -33,18 +33,20 @@ const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign
 const accept = c => `<div class="accept"><div class="lab">ACCEPTED BY THE CLIENT</div><p>We accept this quotation and its terms${c.name ? ` for ${E(c.name)}` : ''}.</p><div class="sign"><div>NAME</div><div>SIGNATURE AND STAMP</div><div>DATE</div></div></div>`;
 const hd = (eyebrow, title, rows, big) => `<div class="hd"><div class="l">${eyebrow}</div><div class="nbox"><div><span>${rows[0][0]}</span><b>${E(rows[0][1])}</b></div>${rows.slice(1).map(([k, v]) => `<div><span>${k}</span><b>${E(v)}</b></div>`).join('')}</div></div>`;
 
+// the terms a quotation starts with; staff and the admin can change them on each quotation
+B.usualTerms = r => { const s = S(), route = r.from && r.to; return `Validity. This quotation is valid for ${s.quoteDays} days.\nPayment terms. ${s.payDays} days.${route ? `\nFuel price. Prices are based on current fuel prices and hold for ${s.fuelHoldDays || 14} days. If fuel prices change before the trip, the price may be adjusted.` : ''}${r.vat ? `\nVAT. Prices include VAT at ${s.vatRate}%.` : ''}`; };
+
 B.doc = (kind, r) => {
   const s = S();
   if (kind === 'quote') {
     const c = client(r.client), route = r.from && r.to;
     const left = route ? `${r.eyebrow ? `<small>${E(r.eyebrow.toUpperCase())}</small>` : ''}${routeH(r)}<p>${E(r.service || '')}</p>` : `<small>${E((r.eyebrow || 'Quotation for').toUpperCase())}</small><h2 style="font-size:28px">${E(r.label || 'Supply of goods')}</h2><p>${E(r.service || B.name('clients', r.client))}</p>`;
-    const defTerms = `Validity. This quotation is valid for ${s.quoteDays} days.\nPayment terms. ${s.payDays} days.${route ? `\nFuel price. Prices are based on current fuel prices and hold for ${s.fuelHoldDays || 14} days. If fuel prices change before the trip, the price may be adjusted.` : ''}${r.vat ? `\nVAT. Prices include VAT at ${s.vatRate}%.` : ''}`;
     const svc = route ? `${r.service ? `<p><span>Vehicle</span>${E(r.service)}</p>` : ''}<p><span>Route</span>${E(r.from)} to ${E(r.to)}</p>` : `<b>${E(r.label || '')}</b>${r.service ? `<p>${E(r.service)}</p>` : ''}`;
     return `<article class="doc${r.accept ? ' tight' : ''}">${head()}<div class="ttl"><small>${E((r.label || 'Price offer').toUpperCase())}</small><h1>Quotation</h1></div>
     ${hd(left, '', [['QUOTATION NO.', pad6(r.no)], ['DATE', B.dlong(r.date)], ['VALID UNTIL', B.dlong(r.valid)]])}
     <div class="two">${party('PREPARED FOR', r.attn ? { ...c, contact: r.attn } : c)}<div><div class="lab">SERVICE</div>${svc}${r.cargo ? `<p><span>Cargo</span>${E(r.cargo)}</p>` : ''}${r.delivery ? `<p><span>When</span>${E(r.delivery)}</p>` : ''}${r.ref ? `<p><span>Your ref</span>${E(r.ref)}</p>` : ''}</div></div>
     ${route ? strip(r) : ''}
-    ${table(r.lines)}${totals(r)}<div class="lower">${terms(fuelUntil(r.terms || defTerms, r))}${bank()}</div>
+    ${table(r.lines)}${totals(r)}<div class="lower">${terms(fuelUntil(r.terms || B.usualTerms(r), r))}${bank()}</div>
     ${sign(r.by || s.preparedBy, '')}${r.accept ? accept(c) : ''}<p class="thanks">Thank you for considering Bandachi Enterprises.</p>${foot()}</article>`;
   }
   if (kind === 'invoice') {
