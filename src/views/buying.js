@@ -82,7 +82,7 @@ const landed = p => B.n(p.freight) + B.n(p.duty) + B.n(p.clearing);
 B.poOrigin = p => isImp(p) ? `Imported${p.country ? ' from ' + p.country : ''}` : 'In Zambia';
 B.poEdit = (rec, after = () => {}) => {
   const isNew = !rec?.id, r = rec ? structuredClone(rec) : {}; if (isNew) Object.assign(r, { date: B.today(), status: 'Draft', files: [], ...r });
-  const sh = U.sheet({ title: isNew ? 'New purchase order' : `Change ${r.no}`, wide: true, body: `${U.form(OF(), r)}<h4 class="fsec" style="margin:20px 0 8px">What we are buying</h4>${lineBox(r.lines)}`, foot: `<button class="btn ghost newsup">${B.ic('plus')}New supplier</button><span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">Save</button>` });
+  const sh = U.sheet({ title: isNew ? 'New supply order' : `Change ${r.no}`, wide: true, body: `${U.form(OF(), r)}<h4 class="fsec" style="margin:20px 0 8px">What we are buying</h4>${lineBox(r.lines)}`, foot: `<button class="btn ghost newsup">${B.ic('plus')}New supplier</button><span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark save">Save</button>` });
   const read = bindLines(sh.el, 'cost');
   const el = sh.el, org = U.$('#f_origin', el), sel = U.$('#f_supplier', el), impF = IMP.map(k => U.$('#f_' + k, el)?.closest('.f')).filter(Boolean);
   const show = () => impF.forEach(f => (f.hidden = org.value !== 'import'));

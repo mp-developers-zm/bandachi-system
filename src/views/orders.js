@@ -4,7 +4,7 @@
    Each order keeps its documents and photos, a stock check, a needed-by date with delivery, and a history with notes. */
 const U = B.ui, E = B.esc, C = B.calc;
 const O = B.orders = {};
-let tab = '', qs = '';
+let tab = '', qs = '', side = 'client', sf = 'all';
 const KIND = { Draft: '', Waiting: 'warn', Approved: 'ok', Rejected: 'bad', Cancelled: '' };
 const SHOW = { Draft: 'Draft', Waiting: 'Waiting for approval', Approved: 'Approved, sale made', Rejected: 'Sent back', Cancelled: 'Cancelled' };
 const isImg = f => /^image\/(jpeg|png|webp|gif)$/.test(f?.type || '');
@@ -179,16 +179,40 @@ O.open = (id, after = () => {}) => {
   U.$('.snd', el)?.addEventListener('click', () => { if (!(o.lines || []).length) return U.toast('Add at least one line first'); o.status = 'Waiting'; delete o.reason; note(o, 'Sent for approval'); B.put('orders', o); B.log(`Order ${o.no} sent for approval`); sh.close(); after(); U.toast(`Order ${o.no} sent to the admin`); });
 };
 
+// supply orders: what we ordered from suppliers, in Zambia or from outside the country
+const supplyView = (root, again) => {
+  const imp = p => p.origin === 'import', tot = p => (p.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.cost), 0), land = p => B.n(p.freight) + B.n(p.duty) + B.n(p.clearing);
+  const all = [...B.D.pos].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const late = p => imp(p) && p.eta && p.eta < B.today() && p.status !== 'Received';
+  const open = all.filter(p => p.status !== 'Received'), way = all.filter(p => imp(p) && p.status !== 'Received');
+  const list = all.filter(p => sf === 'all' || (sf === 'draft' && p.status === 'Draft') || (sf === 'open' && p.status === 'Ordered') || (sf === 'local' && !imp(p)) || (sf === 'import' && imp(p)) || (sf === 'way' && imp(p) && p.status !== 'Received') || (sf === 'got' && p.status === 'Received'));
+  root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders: what clients ordered from us, and what we ordered from suppliers in Zambia and outside the country to supply it.', acts: `<button class="btn white add">${B.ic('plus')}New supply order</button>`,
+    figs: [{ l: 'Supply orders not received', v: String(open.length), s: B.kshort(open.reduce((s, p) => s + tot(p) + land(p), 0)) }, { l: 'In Zambia', v: String(all.filter(p => !imp(p)).length) }, { l: 'Imported', v: String(all.filter(imp).length) }, { l: 'Imports on the way', v: String(way.length), s: way.filter(late).length ? `${way.filter(late).length} late` : '', hot: way.some(late) }] }) + `
+  <div class="content"><div class="tools bare">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'supply')}</div><div class="card"><div class="tools"><div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['open', 'Ordered'], ['local', 'In Zambia'], ['import', 'Imported'], ['way', 'Imports on the way'], ['got', 'Received']].map(([k, l]) => `<button class="chip ${k === sf ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>${U.searchBox('ss', qs, 'Search supply orders')}</div>
+  ${U.table([{ l: 'Order', v: p => `<b>${E(p.no)}</b><span class="sub">${p.order ? 'for client order ' + E(B.name('orders', p.order, 'no')) : 'for stock'}</span>` }, { l: 'Supplier', v: p => `${E(B.name('suppliers', p.supplier))}<span class="sub">${E((p.lines || []).map(l => B.get('products', l.product)?.name || l.desc).filter(Boolean).slice(0, 2).join(', '))}</span>` },
+    { l: 'From', v: p => imp(p) ? `${U.pill('Imported', 'warn')}<span class="sub">${E([p.country, p.ship].filter(Boolean).join(' · '))}</span>` : U.pill('In Zambia', 'ok') },
+    { l: 'Date', v: p => `${B.d(p.date)}${imp(p) && p.eta && p.status !== 'Received' ? `<span class="sub">${late(p) ? '<b style="color:var(--bad)">late,</b> ' : ''}due ${B.d(p.eta)}</span>` : ''}` },
+    { l: 'Total', r: 1, v: p => `${B.money(tot(p))}${land(p) ? `<span class="sub">landed ${B.money(tot(p) + land(p))}</span>` : ''}` }, { l: 'Status', v: p => U.pill(p.status, p.status === 'Received' ? 'ok' : p.status === 'Ordered' ? 'warn' : '') }], list, 'No supply orders here.')}</div></div>`;
+  U.bindTabs(root, t => { side = t; again(); });
+  U.$$('[data-sf]', root).forEach(b => (b.onclick = () => { sf = b.dataset.sf; again(); }));
+  U.bindSearch(root, 'ss', v => { qs = v; U.filterRows(root, v); }); U.filterRows(root, qs);
+  U.rowClicks(root, id => B.openPO(id, again));
+  U.$('.add', root).onclick = () => B.poEdit(null, again);
+};
+
 B.views.orders = (root, arg) => {
+  if (arg === 'supply') side = 'supply';
+  if (side === 'supply' && !(arg && B.get('orders', arg))) return supplyView(root, () => B.views.orders(root));
   const again = () => B.views.orders(root), all = [...B.D.orders].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.no).localeCompare(String(a.no)));
   const wait = all.filter(o => o.status === 'Waiting'), drafts = all.filter(o => ['Draft', 'Rejected'].includes(o.status)), late = all.filter(O.late), m = B.month(B.today());
   if (!tab) tab = B.isAdmin() && wait.length ? 'waiting' : 'all';
   const list = { drafts, waiting: wait, approved: all.filter(o => o.status === 'Approved'), late, all }[tab] || all;
-  root.innerHTML = U.band({ title: 'Orders', sub: 'Draft an order, attach the client\'s documents and photos, and send it for approval. Once the admin approves it, it becomes a sale with its invoice.', acts: `<button class="btn white add">${B.ic('plus')}New order</button>`,
+  root.innerHTML = U.band({ title: 'Orders', sub: 'Client orders and supply orders. Draft a client order with its documents and photos; once approved it becomes a sale with its invoice.', acts: `<button class="btn white add">${B.ic('plus')}New client order</button>`,
     figs: [{ l: 'Drafts', v: String(drafts.length) }, { l: 'Waiting for approval', v: String(wait.length), s: B.kshort(wait.reduce((s, o) => s + C.totals(o).total, 0)), hot: B.isAdmin() && wait.length > 0 }, { l: 'Sales from orders this month', v: B.kshort(all.filter(o => o.status === 'Approved' && String(o.approvedAt || '').slice(0, 7) === m).reduce((s, o) => s + C.totals(o).total, 0)) }, { l: 'Late', v: String(late.length), hot: late.length > 0 }] }) + `
-  <div class="content"><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['drafts', `Drafts${drafts.length ? ' · ' + drafts.length : ''}`], ['waiting', `Waiting${wait.length ? ' · ' + wait.length : ''}`], ['approved', 'Approved'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
+  <div class="content"><div class="tools bare sidesw">${U.tabs([['client', 'Client orders'], ['supply', 'Supply orders']], 'client')}</div><div class="card"><div class="tools">${U.tabs([['all', 'All'], ['drafts', `Drafts${drafts.length ? ' · ' + drafts.length : ''}`], ['waiting', `Waiting${wait.length ? ' · ' + wait.length : ''}`], ['approved', 'Approved'], ['late', 'Late']], tab)}${U.searchBox('os', qs, 'Search orders')}</div>
   ${U.table([{ l: 'Order', v: o => `<b>${E(o.no)}</b><span class="sub">${E(o.ref ? 'PO ' + o.ref : B.d(o.date))}</span>` }, { l: 'Client', v: o => `${E(B.name('clients', o.client))}<span class="sub">${E(o.title || '')}</span>` }, { l: 'Needed by', v: o => o.need ? `${B.d(o.need)}${O.late(o) ? ' ' + U.pill('Late', 'bad') : o.delivered ? ' ' + U.pill('Delivered', 'ok') : ''}` : '' }, { l: 'Files', v: o => (o.files || []).length ? `${B.ic('doc')} ${(o.files || []).length}` : '' }, { l: 'Total', r: 1, v: o => B.money(C.totals(o).total) }, { l: 'Status', v: o => U.pill(SHOW[o.status] || o.status, KIND[o.status]) }], list, tab === 'drafts' ? 'No drafts. Orders saved as a draft wait here.' : 'No orders here.')}</div></div>`;
-  U.bindTabs(root, t => { tab = t; again(); });
+  U.$$('.sidesw [data-tab]', root).forEach(b => (b.onclick = () => { side = b.dataset.tab; again(); }));
+  U.$$('.card [data-tab]', root).forEach(b => (b.onclick = () => { tab = b.dataset.tab; again(); }));
   U.bindSearch(root, 'os', v => { qs = v; U.filterRows(root, v); }); U.filterRows(root, qs);
   U.rowClicks(root, id => O.open(id, again));
   U.$('.add', root).onclick = () => O.edit(null, again);
