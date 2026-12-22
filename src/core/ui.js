@@ -268,7 +268,7 @@ U.filterRows = (root, v) => { const s = String(v || '').toLowerCase().trim(); U.
   const RK = 'bandachi-usd-rate';
   B.fx = () => B.n((() => { try { return localStorage.getItem(RK); } catch { return ''; } })()) || B.n(B.D?.settings?.usdRate) || 21.45;
   B.setFx = v => { v = B.n(v); if (!(v > 0)) return; if (B.isAdmin?.()) { B.D.settings.usdRate = v; B.save(); try { localStorage.removeItem(RK); } catch {} } else { try { localStorage.setItem(RK, String(v)); } catch {} } };
-  const LINE = '.lp,.bp,.xp,.pc';
+  const LINE = '.lp,.bp,.xp,.pc,.pip';
   const isMoney = i => { if (i.dataset.fx || i.type === 'hidden' || i.type === 'checkbox' || i.closest('.fxw, .dmy')) return false; if (i.matches(LINE)) return true; const lab = i.closest('.f')?.querySelector('label'); return !!lab && /\(K\)/.test(lab.textContent); };
   const fmtK = v => 'K' + B.fmt(v);
   const wrap = i => {
