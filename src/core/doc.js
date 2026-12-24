@@ -174,4 +174,7 @@ B.print = html => {
 B.fitDoc = wrap => { const d = wrap.querySelector('.doc'); if (!d) return; const s = Math.min(1, (wrap.clientWidth - 36) / 794); d.style.transform = `scale(${s})`; d.style.transformOrigin = 'top left'; wrap.querySelector('.docin').style.height = 1123 * s + 'px'; wrap.querySelector('.docin').style.width = 794 * s + 'px'; };
 B.docView = html => `<div class="docwrap"><div class="docin" style="margin:0 auto">${html}</div></div>`;
 
+// shared letterhead parts for documents built in other files (weekly reports)
+B.docParts = { head, foot, hd };
+
 })();

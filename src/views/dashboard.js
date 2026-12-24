@@ -62,7 +62,7 @@ B.views.dashboard = root => {
     <div class="card"><header><h2>Needs attention</h2>${B.can('dashboard') ? '<a class="more" href="#checks">All checks<i></i></a>' : ''}</header>
     ${items.length ? `<div class="list">${items.slice(0, 7).map(a => `<a class="li" href="${a.go}"><span class="ic ${a.k}">${B.ic(a.ic || 'bolt')}</span><span class="t"><b>${E(a.t)}</b><span>${E(a.s)}</span></span>${B.ic('arrow', 'width="16" style="color:var(--ink3)"')}</a>`).join('')}</div>` : '<p class="muted">All clear.</p>'}</div>
   
-    ${tend}${att}${jobs}${me?.staff ? B.work.myCard() : ''}${pay}
+    ${tend}${att}${B.wr.card()}${jobs}${me?.staff ? B.work.myCard() : ''}${pay}
     ${B.can('trips') ? `<div class="card navy"><header><h2>Trucks on the road</h2><a class="more light" href="#trips">Trips<i></i></a></header>${board()}</div>` : ''}
     ${fin ? `<div class="card"><header><h2>Sales</h2><span class="muted">Last six months, before VAT</span></header>${chart()}</div><div class="card"><header><h2>Payment history</h2><a class="more" href="#receipts">All receipts<i></i></a></header>${payHist()}</div>` : ''}
     ${B.can('quotes') ? `<div class="card"><header><h2>Quick price for a trip</h2></header><p class="muted" style="margin:0 0 12px">Type two towns. I find the real road distance in kilometres and work out a price you can turn into a quotation.</p><a class="btn dark" href="#quotes/freight">${B.ic('calc')}Open the trip price calculator</a></div>` : ''}

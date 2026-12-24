@@ -30,6 +30,7 @@ core/pdf
 core/docx
 core/approve
 core/cosign
+core/wreport
 core/jobcost
 views/dashboard
 views/checks
@@ -62,6 +63,7 @@ views/work
 views/enquiries
 views/chat
 views/jobs
+views/wreports
 views/credit
 views/cashflow
 views/rfq
