@@ -156,8 +156,8 @@ B.doc = (kind, r) => {
 // who signs letters: the Chairman (the admin account) and, once chosen in Settings, the Secretary from their own account
 B.letterSigners = () => {
   const s = B.D.settings, out = [{ who: 'chair', title: s.chairTitle || 'Chairman', name: s.chairName || s.signName || s.preparedBy || 'Chairman' }];
-  // the Secretary's block on top, the Chairman's under it
-  if (s.secUser) out.unshift({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
+  // which block comes first is set in Settings (Chairman first, or the Secretary first)
+  if (s.secUser) out[s.signOrder === 'chair' ? 'push' : 'unshift']({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
   return out;
 };
 B.print = html => {

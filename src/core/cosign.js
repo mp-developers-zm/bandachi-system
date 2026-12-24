@@ -103,11 +103,12 @@ A.sigPanel = () => {
   return panel() + `<h3 style="margin-top:24px">Who signs letters</h3><p class="muted" style="margin-top:0">Letters on the headed paper need two approvals. Each person approves from their own account, and only then does their signature go on the letter.</p>
   <div class="form co-form"><div class="f"><label for="co-ct">First signer's title</label><input id="co-ct" maxlength="40" value="${E(s.chairTitle || 'Chairman')}"></div><div class="f"><label for="co-cn">First signer's name (you, the admin)</label><input id="co-cn" maxlength="60" value="${E(s.chairName || s.signName || '')}"></div>
   <div class="f"><label for="co-su">Second signer's account</label><select id="co-su"><option value="">Nobody yet</option>${users.map(u => `<option value="${E(u.id)}"${u.id === s.secUser ? ' selected' : ''}>${E(u.name)}</option>`).join('')}</select></div><div class="f"><label for="co-st">Second signer's title</label><input id="co-st" maxlength="40" value="${E(s.secTitle || 'Secretary')}"></div>
-  <div class="f wide"><label for="co-sn">Name printed for the second signer</label><input id="co-sn" maxlength="60" value="${E(s.secName || '')}" placeholder="As it should show on letters"></div></div><button class="btn dark co-save" style="margin-top:12px">Save signers</button>`;
+  <div class="f"><label for="co-sn">Name printed for the second signer</label><input id="co-sn" maxlength="60" value="${E(s.secName || '')}" placeholder="As it should show on letters"></div>
+  <div class="f"><label for="co-or">Which block comes first on the letter</label><select id="co-or"><option value="chair"${s.signOrder === 'chair' ? ' selected' : ''}>The first signer (you)</option><option value="sec"${s.signOrder !== 'chair' ? ' selected' : ''}>The second signer</option></select></div></div><button class="btn dark co-save" style="margin-top:12px">Save signers</button>`;
 };
 A.bindSigPanel = (root, again) => {
   bind(root, again);
   const b = B.ui.$('.co-save', root); if (!b) return;
-  b.onclick = () => { const v = id => B.ui.$(id, root).value.trim(), s = S(); s.chairTitle = v('#co-ct') || 'Chairman'; s.chairName = v('#co-cn'); s.secUser = v('#co-su'); s.secTitle = v('#co-st') || 'Secretary'; s.secName = v('#co-sn'); B.save(); B.log('Letter signers changed'); B.ui.toast('Signers saved'); again(); };
+  b.onclick = () => { const v = id => B.ui.$(id, root).value.trim(), s = S(); s.chairTitle = v('#co-ct') || 'Chairman'; s.chairName = v('#co-cn'); s.secUser = v('#co-su'); s.secTitle = v('#co-st') || 'Secretary'; s.secName = v('#co-sn'); s.signOrder = v('#co-or') === 'chair' ? 'chair' : 'sec'; B.save(); B.log('Letter signers changed'); B.ui.toast('Signers saved'); again(); };
 };
 })();
