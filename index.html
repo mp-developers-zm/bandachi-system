@@ -1931,10 +1931,12 @@ B.syncSupabase = async () => {
 B.calc = {};
 const C = B.calc;
 
+// vatIncl: the prices already hold VAT, so the total stays and the VAT is the part inside it
 C.totals = doc => {
-  const sub = B.round((doc.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.price), 0));
-  const vat = doc.vat ? B.round(sub * B.n(B.D.settings.vatRate) / 100) : 0;
-  return { sub, vat, total: B.round(sub + vat) };
+  const sum = B.round((doc.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.price), 0)), rate = B.n(B.D.settings.vatRate);
+  if (doc.vatIncl) { const vat = B.round(sum * rate / (100 + rate)); return { sub: B.round(sum - vat), vat, total: sum, incl: true }; }
+  const vat = doc.vat ? B.round(sum * rate / 100) : 0;
+  return { sub: sum, vat, total: B.round(sum + vat) };
 };
 C.paid = inv => B.round(B.D.payments.filter(p => p.invoice === inv.id).reduce((s, p) => s + B.n(p.amount), 0));
 C.balance = inv => B.round(C.totals(inv).total - C.paid(inv));
@@ -3658,7 +3660,7 @@ const table = lines => `<table class="tbl"><thead><tr><th>NO.</th><th>DESCRIPTIO
 const totals = (doc, label = 'TOTAL DUE', amount) => {
   const t = B.calc.totals(doc), big = amount ?? t.total;
   return `<div class="sum"><div class="w"><div class="lab">AMOUNT IN WORDS</div><p>${E(B.calc.words(big))}</p></div><div class="tot">
-  ${doc.vat ? `<div class="sl"><span>Subtotal</span><b>K${B.fmt(t.sub)}</b></div><div class="sl"><span>VAT ${B.fmt(S().vatRate, 0)}%</span><b>K${B.fmt(t.vat)}</b></div>` : ''}
+  ${doc.vat || doc.vatIncl ? `<div class="sl"><span>${t.incl ? 'Amount before VAT' : 'Subtotal'}</span><b>K${B.fmt(t.sub)}</b></div><div class="sl"><span>VAT ${B.fmt(S().vatRate, 0)}%${t.incl ? ' (included)' : ''}</span><b>K${B.fmt(t.vat)}</b></div>` : ''}
   <div class="big"><span>${label}<small>ZMW</small></span><b><em>K</em>${B.fmt(big)}</b></div></div></div>`;
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
@@ -3685,7 +3687,7 @@ B.doc = (kind, r) => {
   }
   if (kind === 'invoice') {
     const c = client(r.client), t = B.calc.totals(r), paid = B.calc.paid(r), bal = B.round(t.total - paid);
-    return `<article class="doc">${head()}<div class="ttl"><small>${r.vat ? 'TAX INVOICE' : 'INVOICE'}</small><h1>Invoice</h1></div>
+    return `<article class="doc">${head()}<div class="ttl"><small>${r.vat || r.vatIncl ? 'TAX INVOICE' : 'INVOICE'}</small><h1>Invoice</h1></div>
     ${hd(r.from && r.to ? `<small>${E((r.eyebrow || r.division || '').toUpperCase())}</small>${routeH(r)}<p>${E(r.service || '')}${s.vatNo ? ` · VAT no. ${E(s.vatNo)}` : ''}</p>` : `<small>${E((r.division || '').toUpperCase())}</small><h2 style="font-size:28px">${E(r.title || 'Invoice')}</h2><p>VAT no. ${E(s.vatNo)}</p>`, '', [['INVOICE NO.', r.no], ['DATE', B.dlong(r.date)], ['DUE DATE', B.dlong(r.due)]])}
     <div class="two">${party('BILL TO', r.attn ? { ...c, contact: r.attn } : c)}<div><div class="lab">PAYMENT</div><b>${bal <= 0.005 && t.total > 0 ? '<span class="stamp">PAID</span>' : `Balance K${B.fmt(bal)}`}</b>${paid ? `<p><span>Received</span>K${B.fmt(paid)}</p>` : ''}<p><span>Terms</span>${E(c.terms || s.payDays)} days</p>${r.ref ? `<p><span>Your PO</span>${E(r.ref)}</p>` : ''}${r.quote ? `<p><span>Quotation</span>${E(B.get('quotes', r.quote)?.no || '')}</p>` : ''}</div></div>
     ${r.from && r.to ? strip(r) : ''}${table(r.lines)}${totals(r, bal > 0.005 && paid ? 'BALANCE DUE' : 'TOTAL DUE', bal > 0.005 && paid ? bal : t.total)}
@@ -4485,7 +4487,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     kind === 'quote' && { k: 'service', l: 'Truck or service', ph: 'e.g. Refrigerated truck with cooling unit', wide: true }, kind === 'quote' && { k: 'eyebrow', l: 'Small heading above the route', ph: 'e.g. Cold chain delivery' },
     kind === 'quote' && { k: 'cargo', l: 'Cargo or goods', ph: 'e.g. Frozen chicken, 28 t' }, kind === 'quote' && { k: 'delivery', l: 'Loading or delivery date', ph: 'e.g. Within 3 days of order' },
     { t: 'h', l: 'Money and sign-off' },
-    { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true },
+    { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true }, { k: 'vatIncl', l: `Prices already include VAT at ${s.vatRate}%`, t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
     kind === 'quote' && { k: 'accept', l: 'Add a box for the client to sign and accept the quotation', t: 'check', wide: true },
     { k: 'by', l: 'Prepared by', d: B.me()?.name || s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
   ].filter(Boolean);
@@ -4499,9 +4501,11 @@ B.editDoc = (kind, rec, after = () => {}) => {
   const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
   const sum = () => {
     U.$$('.lrow', el).forEach(row => (U.$('.tot', row).textContent = B.fmt(B.n(U.$('.lq', row).value) * B.n(U.$('.lp', row).value))));
-    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked });
-    U.$('.tsub', el).textContent = `Subtotal K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
+    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked, vatIncl: U.$('#f_vatIncl', el)?.checked });
+    U.$('.tsub', el).textContent = `${t.incl ? 'Before VAT' : 'Subtotal'} K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}${t.incl ? ' included' : ''}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
   };
+  // VAT is either added on top or already inside the prices, never both
+  el.addEventListener('change', e => { const o = { f_vat: '#f_vatIncl', f_vatIncl: '#f_vat' }[e.target.id]; if (o && e.target.checked && U.$(o, el)) U.$(o, el).checked = false; }, true);
   el.addEventListener('input', sum); el.addEventListener('change', sum);
   el.addEventListener('click', e => { const rm = e.target.closest('.lrm'); if (rm) { rm.closest('.lrow').remove(); if (!U.$('.lrow', el)) box.insertAdjacentHTML('beforeend', lineRow()); sum(); } });
   U.$('.addl', el).onclick = () => { box.insertAdjacentHTML('beforeend', lineRow()); U.$('.lrow:last-child .ld', box).focus(); };
@@ -4540,7 +4544,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
 
 B.quoteToInvoice = (q, after) => {
   const n = 'INV-' + B.next('invoice');
-  const iv = { no: n, date: B.today(), due: B.addDays(B.today(), B.get('clients', q.client)?.terms || S().payDays), client: q.client, division: q.division, vat: q.vat, quote: q.id, title: q.from ? `${q.from} to ${q.to}` : q.label, from: q.from, to: q.to, service: q.service, eyebrow: q.eyebrow, label: q.label, km: q.km, mins: q.mins, showKm: q.showKm, attn: q.attn, ref: q.ref, lines: structuredClone(q.lines) };
+  const iv = { no: n, date: B.today(), due: B.addDays(B.today(), B.get('clients', q.client)?.terms || S().payDays), client: q.client, division: q.division, vat: q.vat, vatIncl: q.vatIncl, quote: q.id, title: q.from ? `${q.from} to ${q.to}` : q.label, from: q.from, to: q.to, service: q.service, eyebrow: q.eyebrow, label: q.label, km: q.km, mins: q.mins, showKm: q.showKm, attn: q.attn, ref: q.ref, lines: structuredClone(q.lines) };
   B.put('invoices', iv); q.status = 'Invoiced'; q.invoice = iv.id; B.save();
   iv.lines.filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.n(l.qty); });
   B.save(); B.log(`Quotation ${q.no} turned into invoice ${n}`); after(); U.toast(`Invoice ${n} made from quotation ${q.no}`);
@@ -4623,7 +4627,7 @@ const FIELDS = [
   { k: 'need', l: 'Needed by', t: 'date', hint: 'The order shows as late after this date until it is delivered.' },
   { k: 'division', l: 'Part of the business', t: 'sel', o: ['Supply', 'Logistics', 'Projects'] },
   { k: 'title', l: 'What it is for', ph: 'e.g. Drill rods for Konkola', wide: true },
-  { k: 'vat', l: `Add VAT`, t: 'check', wide: true },
+  { k: 'vat', l: `Add VAT`, t: 'check', wide: true }, { k: 'vatIncl', l: 'Prices already include VAT', t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
   { k: 'files', l: 'Documents and photos', t: 'files', wide: true, hint: 'The client\'s purchase order, drawings, photos of the goods. Photos, PDFs, Word or Excel, up to 10 MB each.' }
 ];
 
@@ -4644,11 +4648,13 @@ O.edit = (rec, after = () => {}) => {
   const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
   const sum = () => {
     U.$$('.lrow', el).forEach(row => (U.$('.tot', row).textContent = B.fmt(B.n(U.$('.lq', row).value) * B.n(U.$('.lp', row).value))));
-    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked });
-    U.$('.tsub', el).textContent = `Subtotal K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
+    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked, vatIncl: U.$('#f_vatIncl', el)?.checked });
+    U.$('.tsub', el).textContent = `${t.incl ? 'Before VAT' : 'Subtotal'} K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}${t.incl ? ' included' : ''}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
     const sh2 = O.short({ lines: readLines() }), w = U.$('.ord-short', el);
     w.hidden = !sh2.length; w.innerHTML = sh2.length ? `<b>Not enough in stock:</b> ${sh2.map(x => `${E(x.p.name)} (ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock)`).join('; ')}` : '';
   };
+  // VAT is either added on top or already inside the prices, never both
+  el.addEventListener('change', e => { const o = { f_vat: '#f_vatIncl', f_vatIncl: '#f_vat' }[e.target.id]; if (o && e.target.checked && U.$(o, el)) U.$(o, el).checked = false; }, true);
   el.addEventListener('input', sum); el.addEventListener('change', sum);
   el.addEventListener('click', e => { const rm = e.target.closest('.lrm'); if (rm) { rm.closest('.lrow').remove(); if (!U.$('.lrow', el)) box.insertAdjacentHTML('beforeend', B.lineRow()); sum(); } });
   U.$('.addl', el).onclick = () => { box.insertAdjacentHTML('beforeend', B.lineRow()); U.$('.lrow:last-child .ld', box).focus(); };
@@ -4678,7 +4684,7 @@ O.invoice = async (o, after = () => {}) => {
   const short = O.short(o);
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
-  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
+  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
   (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;
@@ -4692,7 +4698,7 @@ O.invoice = async (o, after = () => {}) => {
 O.fromQuote = (q, after = () => {}) => {
   const open = B.D.orders.find(o => o.quote === q.id && o.status !== 'Cancelled');
   if (open) { U.toast(`Order ${open.no} was already made from this quotation`); return O.open(open.id, after); }
-  O.edit({ client: q.client, quote: q.id, ref: q.ref, division: q.division, vat: q.vat, title: q.label || (q.from ? `${q.from} to ${q.to}` : ''), lines: structuredClone(q.lines || []), files: [] }, after);
+  O.edit({ client: q.client, quote: q.id, ref: q.ref, division: q.division, vat: q.vat, vatIncl: q.vatIncl, title: q.label || (q.from ? `${q.from} to ${q.to}` : ''), lines: structuredClone(q.lines || []), files: [] }, after);
 };
 
 const thumbs = (el, files) => files.forEach((f, i) => {
@@ -4706,7 +4712,7 @@ const buying = o => {
   if (!B.prices) return '';
   const sq = B.D.squotes.filter(q => q.order === o.id), po = B.D.pos.filter(p => p.order === o.id);
   const cost = (o.lines || []).map(l => { const p = po.flatMap(x => x.lines || []).find(x => (x.product && x.product === l.product) || String(x.desc || '').toLowerCase() === String(l.desc || '').toLowerCase()); const last = B.prices.last(l.desc, l.product); return { l, each: p ? B.n(p.cost) : last?.price, last }; });
-  const known = cost.filter(c => c.each > 0), sale = C.totals({ lines: o.lines || [], vat: false }).total, buy = known.reduce((s, c) => s + B.n(c.l.qty) * c.each, 0) + po.reduce((s, p) => s + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0);
+  const known = cost.filter(c => c.each > 0), sale = C.totals({ lines: o.lines || [], vatIncl: o.vatIncl }).sub, buy = known.reduce((s, c) => s + B.n(c.l.qty) * c.each, 0) + po.reduce((s, p) => s + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0);
   const money = B.isAdmin() || B.sees('money');
   return `<h4 class="fsec" style="margin:20px 0 8px">Buying for this order</h4>
     ${U.table([{ l: 'Item', v: c => `<b>${E(c.l.desc)}</b>` }, { l: 'We sell at', r: 1, v: c => B.money(c.l.price) }, { l: 'Last bought at', r: 1, v: c => c.last ? `${B.money(c.last.price)}<span class="sub">${E(B.name('suppliers', c.last.supplier))} · ${B.d(c.last.date)}</span>` : '<span class="muted">No price yet</span>' }], cost, '')}
@@ -4726,7 +4732,7 @@ O.open = (id, after = () => {}) => {
       o.quote && ['From quotation', E(B.get('quotes', o.quote)?.no || '—')], iv && ['Sale', `Invoice ${E(iv.no)}`], ['Made by', E(who(o.by))]])}
     <h4 class="fsec" style="margin:20px 0 8px">What they ordered</h4>
     ${U.table([{ l: 'Item', v: l => `<b>${E(l.desc)}</b>${l.detail ? `<span class="sub">${E(l.detail)}</span>` : ''}` }, { l: 'Qty', r: 1, v: l => B.fmt(l.qty, 0) }, { l: 'Price', r: 1, v: l => B.money(l.price) }, { l: 'Amount', r: 1, v: l => B.money(B.n(l.qty) * B.n(l.price)) }], o.lines || [], 'No lines yet.')}
-    <div class="totals" style="margin-top:10px"><span>Subtotal ${B.money(t.sub)}</span><span>${t.vat ? 'VAT ' + B.money(t.vat) : 'No VAT'}</span><b class="num">${B.money(t.total)}</b></div>
+    <div class="totals" style="margin-top:10px"><span>${t.incl ? 'Before VAT' : 'Subtotal'} ${B.money(t.sub)}</span><span>${t.vat ? 'VAT ' + B.money(t.vat) + (t.incl ? ' included' : '') : 'No VAT'}</span><b class="num">${B.money(t.total)}</b></div>
     <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
     <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
     <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>
@@ -5008,7 +5014,7 @@ const oldPrice = (desc, product, cost) => {
 // profit on the order, for the admin only
 const profit = (jc, cost = J.now(jc)) => {
   const o = B.isAdmin() && B.get('orders', jc.order); if (!o) return null;
-  const sell = B.calc.totals({ lines: o.lines || [], vat: false }).total, p = B.round(sell - cost);
+  const sell = B.calc.totals({ lines: o.lines || [], vatIncl: o.vatIncl }).sub, p = B.round(sell - cost);
   return { sell, cost, p, pct: sell > 0 ? Math.round(p / sell * 100) : 0 };
 };
 const profitNote = (jc, cost) => {
@@ -6190,7 +6196,7 @@ B.views.reports = root => {
     body = U.table([{ l: 'Client', v: r => `<b>${E(B.name('clients', r.id))}</b>` }, { l: 'Not due yet', r: 1, v: r => B.money(r.a[0], 0) }, { l: '1 to 30 days late', r: 1, v: r => B.money(r.a[1], 0) }, { l: '31 to 60', r: 1, v: r => B.money(r.a[2], 0) }, { l: 'Over 60', r: 1, v: r => r.a[3] ? `<b class="neg">${B.money(r.a[3], 0)}</b>` : B.money(0, 0) }], Object.entries(age).map(([id, a]) => ({ id, a })).sort((x, y) => (y.a[3] + y.a[2]) - (x.a[3] + x.a[2])), 'Nobody owes Bandachi anything.');
   }
   if (rt === 'vat') {
-    const rows = months.map(m => { const iv = B.D.invoices.filter(i => !i.void && i.vat && B.month(i.date) === m); return { id: m, m, n: iv.length, sales: iv.reduce((s, i) => s + C.totals(i).sub, 0), vat: iv.reduce((s, i) => s + C.totals(i).vat, 0) }; });
+    const rows = months.map(m => { const iv = B.D.invoices.filter(i => !i.void && (i.vat || i.vatIncl) && B.month(i.date) === m); return { id: m, m, n: iv.length, sales: iv.reduce((s, i) => s + C.totals(i).sub, 0), vat: iv.reduce((s, i) => s + C.totals(i).vat, 0) }; });
     body = U.table([{ l: 'Month', v: r => `<b>${B.monthName(r.m)}</b>` }, { l: 'VAT invoices', r: 1, v: r => String(r.n) }, { l: 'Sales before VAT', r: 1, v: r => B.money(r.sales, 0) }, { l: `VAT charged (${B.D.settings.vatRate}%)`, r: 1, v: r => `<b>${B.money(r.vat)}</b>` }], rows) + `<p class="muted" style="font-size:12.5px">This is VAT on Bandachi's sales. VAT paid on purchases can be claimed back, so the return to ZRA may be lower. ZRA expects the return and payment by the 18th of the next month.</p>`;
   }
   root.innerHTML = U.band({ title: 'Reports', sub: 'Profit by month and division, who owes Bandachi and for how long, and VAT for the ZRA return.', figs: [{ l: 'Sales this month', v: B.kshort(C.revenue(months.at(-1))) }, { l: 'Profit this month', v: B.kshort(C.revenue(months.at(-1)) - costOf(months.at(-1))) }, { l: 'Business expenses this month', v: B.kshort(expOf(months.at(-1))) }, { l: 'Owed to Bandachi', v: B.kshort(C.owed()), hot: true }] })

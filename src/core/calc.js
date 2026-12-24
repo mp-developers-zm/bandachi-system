@@ -4,10 +4,12 @@
 B.calc = {};
 const C = B.calc;
 
+// vatIncl: the prices already hold VAT, so the total stays and the VAT is the part inside it
 C.totals = doc => {
-  const sub = B.round((doc.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.price), 0));
-  const vat = doc.vat ? B.round(sub * B.n(B.D.settings.vatRate) / 100) : 0;
-  return { sub, vat, total: B.round(sub + vat) };
+  const sum = B.round((doc.lines || []).reduce((s, l) => s + B.n(l.qty) * B.n(l.price), 0)), rate = B.n(B.D.settings.vatRate);
+  if (doc.vatIncl) { const vat = B.round(sum * rate / (100 + rate)); return { sub: B.round(sum - vat), vat, total: sum, incl: true }; }
+  const vat = doc.vat ? B.round(sum * rate / 100) : 0;
+  return { sub: sum, vat, total: B.round(sum + vat) };
 };
 C.paid = inv => B.round(B.D.payments.filter(p => p.invoice === inv.id).reduce((s, p) => s + B.n(p.amount), 0));
 C.balance = inv => B.round(C.totals(inv).total - C.paid(inv));

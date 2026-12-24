@@ -26,7 +26,7 @@ const FIELDS = [
   { k: 'need', l: 'Needed by', t: 'date', hint: 'The order shows as late after this date until it is delivered.' },
   { k: 'division', l: 'Part of the business', t: 'sel', o: ['Supply', 'Logistics', 'Projects'] },
   { k: 'title', l: 'What it is for', ph: 'e.g. Drill rods for Konkola', wide: true },
-  { k: 'vat', l: `Add VAT`, t: 'check', wide: true },
+  { k: 'vat', l: `Add VAT`, t: 'check', wide: true }, { k: 'vatIncl', l: 'Prices already include VAT', t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
   { k: 'files', l: 'Documents and photos', t: 'files', wide: true, hint: 'The client\'s purchase order, drawings, photos of the goods. Photos, PDFs, Word or Excel, up to 10 MB each.' }
 ];
 
@@ -47,11 +47,13 @@ O.edit = (rec, after = () => {}) => {
   const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
   const sum = () => {
     U.$$('.lrow', el).forEach(row => (U.$('.tot', row).textContent = B.fmt(B.n(U.$('.lq', row).value) * B.n(U.$('.lp', row).value))));
-    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked });
-    U.$('.tsub', el).textContent = `Subtotal K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
+    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked, vatIncl: U.$('#f_vatIncl', el)?.checked });
+    U.$('.tsub', el).textContent = `${t.incl ? 'Before VAT' : 'Subtotal'} K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}${t.incl ? ' included' : ''}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
     const sh2 = O.short({ lines: readLines() }), w = U.$('.ord-short', el);
     w.hidden = !sh2.length; w.innerHTML = sh2.length ? `<b>Not enough in stock:</b> ${sh2.map(x => `${E(x.p.name)} (ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock)`).join('; ')}` : '';
   };
+  // VAT is either added on top or already inside the prices, never both
+  el.addEventListener('change', e => { const o = { f_vat: '#f_vatIncl', f_vatIncl: '#f_vat' }[e.target.id]; if (o && e.target.checked && U.$(o, el)) U.$(o, el).checked = false; }, true);
   el.addEventListener('input', sum); el.addEventListener('change', sum);
   el.addEventListener('click', e => { const rm = e.target.closest('.lrm'); if (rm) { rm.closest('.lrow').remove(); if (!U.$('.lrow', el)) box.insertAdjacentHTML('beforeend', B.lineRow()); sum(); } });
   U.$('.addl', el).onclick = () => { box.insertAdjacentHTML('beforeend', B.lineRow()); U.$('.lrow:last-child .ld', box).focus(); };
@@ -81,7 +83,7 @@ O.invoice = async (o, after = () => {}) => {
   const short = O.short(o);
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
-  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
+  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
   (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;
@@ -95,7 +97,7 @@ O.invoice = async (o, after = () => {}) => {
 O.fromQuote = (q, after = () => {}) => {
   const open = B.D.orders.find(o => o.quote === q.id && o.status !== 'Cancelled');
   if (open) { U.toast(`Order ${open.no} was already made from this quotation`); return O.open(open.id, after); }
-  O.edit({ client: q.client, quote: q.id, ref: q.ref, division: q.division, vat: q.vat, title: q.label || (q.from ? `${q.from} to ${q.to}` : ''), lines: structuredClone(q.lines || []), files: [] }, after);
+  O.edit({ client: q.client, quote: q.id, ref: q.ref, division: q.division, vat: q.vat, vatIncl: q.vatIncl, title: q.label || (q.from ? `${q.from} to ${q.to}` : ''), lines: structuredClone(q.lines || []), files: [] }, after);
 };
 
 const thumbs = (el, files) => files.forEach((f, i) => {
@@ -109,7 +111,7 @@ const buying = o => {
   if (!B.prices) return '';
   const sq = B.D.squotes.filter(q => q.order === o.id), po = B.D.pos.filter(p => p.order === o.id);
   const cost = (o.lines || []).map(l => { const p = po.flatMap(x => x.lines || []).find(x => (x.product && x.product === l.product) || String(x.desc || '').toLowerCase() === String(l.desc || '').toLowerCase()); const last = B.prices.last(l.desc, l.product); return { l, each: p ? B.n(p.cost) : last?.price, last }; });
-  const known = cost.filter(c => c.each > 0), sale = C.totals({ lines: o.lines || [], vat: false }).total, buy = known.reduce((s, c) => s + B.n(c.l.qty) * c.each, 0) + po.reduce((s, p) => s + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0);
+  const known = cost.filter(c => c.each > 0), sale = C.totals({ lines: o.lines || [], vatIncl: o.vatIncl }).sub, buy = known.reduce((s, c) => s + B.n(c.l.qty) * c.each, 0) + po.reduce((s, p) => s + B.n(p.freight) + B.n(p.duty) + B.n(p.clearing), 0);
   const money = B.isAdmin() || B.sees('money');
   return `<h4 class="fsec" style="margin:20px 0 8px">Buying for this order</h4>
     ${U.table([{ l: 'Item', v: c => `<b>${E(c.l.desc)}</b>` }, { l: 'We sell at', r: 1, v: c => B.money(c.l.price) }, { l: 'Last bought at', r: 1, v: c => c.last ? `${B.money(c.last.price)}<span class="sub">${E(B.name('suppliers', c.last.supplier))} · ${B.d(c.last.date)}</span>` : '<span class="muted">No price yet</span>' }], cost, '')}
@@ -129,7 +131,7 @@ O.open = (id, after = () => {}) => {
       o.quote && ['From quotation', E(B.get('quotes', o.quote)?.no || '—')], iv && ['Sale', `Invoice ${E(iv.no)}`], ['Made by', E(who(o.by))]])}
     <h4 class="fsec" style="margin:20px 0 8px">What they ordered</h4>
     ${U.table([{ l: 'Item', v: l => `<b>${E(l.desc)}</b>${l.detail ? `<span class="sub">${E(l.detail)}</span>` : ''}` }, { l: 'Qty', r: 1, v: l => B.fmt(l.qty, 0) }, { l: 'Price', r: 1, v: l => B.money(l.price) }, { l: 'Amount', r: 1, v: l => B.money(B.n(l.qty) * B.n(l.price)) }], o.lines || [], 'No lines yet.')}
-    <div class="totals" style="margin-top:10px"><span>Subtotal ${B.money(t.sub)}</span><span>${t.vat ? 'VAT ' + B.money(t.vat) : 'No VAT'}</span><b class="num">${B.money(t.total)}</b></div>
+    <div class="totals" style="margin-top:10px"><span>${t.incl ? 'Before VAT' : 'Subtotal'} ${B.money(t.sub)}</span><span>${t.vat ? 'VAT ' + B.money(t.vat) + (t.incl ? ' included' : '') : 'No VAT'}</span><b class="num">${B.money(t.total)}</b></div>
     <h4 class="fsec" style="margin:20px 0 8px">Photos</h4>${pics.length ? `<div class="ogal">${pics.map(([f, i]) => `<button class="ogp" data-f="${i}" aria-label="Open ${E(f.name)}"><img data-i="${i}" alt="${E(f.name)}"></button>`).join('')}</div>` : '<p class="muted">No photos yet.</p>'}
     <h4 class="fsec" style="margin:20px 0 8px">Documents</h4>${docs.length ? `<div class="list">${docs.map(([f, i]) => `<button class="li ogd" data-f="${i}"><span class="ic">${B.ic('doc')}</span><span class="t"><b>${E(f.name)}</b><span>${E(B.logi?.kind?.(f) || 'File')}</span></span></button>`).join('')}</div>` : '<p class="muted">No documents yet.</p>'}
     <div style="margin-top:10px"><div data-att><input type="hidden" value="[]">${U.attach([])}</div></div>

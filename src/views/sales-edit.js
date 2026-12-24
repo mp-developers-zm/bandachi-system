@@ -71,7 +71,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     kind === 'quote' && { k: 'service', l: 'Truck or service', ph: 'e.g. Refrigerated truck with cooling unit', wide: true }, kind === 'quote' && { k: 'eyebrow', l: 'Small heading above the route', ph: 'e.g. Cold chain delivery' },
     kind === 'quote' && { k: 'cargo', l: 'Cargo or goods', ph: 'e.g. Frozen chicken, 28 t' }, kind === 'quote' && { k: 'delivery', l: 'Loading or delivery date', ph: 'e.g. Within 3 days of order' },
     { t: 'h', l: 'Money and sign-off' },
-    { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true },
+    { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true }, { k: 'vatIncl', l: `Prices already include VAT at ${s.vatRate}%`, t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
     kind === 'quote' && { k: 'accept', l: 'Add a box for the client to sign and accept the quotation', t: 'check', wide: true },
     { k: 'by', l: 'Prepared by', d: B.me()?.name || s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
   ].filter(Boolean);
@@ -85,9 +85,11 @@ B.editDoc = (kind, rec, after = () => {}) => {
   const readLines = () => U.$$('.lrow', el).map(row => ({ desc: U.$('.ld', row).value.trim(), detail: U.$('.lx', row).value.trim(), qty: B.n(U.$('.lq', row).value), price: B.n(U.$('.lp', row).value), unit: row.dataset.unit, product: row.dataset.product || undefined })).filter(l => l.desc || l.price);
   const sum = () => {
     U.$$('.lrow', el).forEach(row => (U.$('.tot', row).textContent = B.fmt(B.n(U.$('.lq', row).value) * B.n(U.$('.lp', row).value))));
-    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked });
-    U.$('.tsub', el).textContent = `Subtotal K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
+    const t = C.totals({ lines: readLines(), vat: U.$('#f_vat', el).checked, vatIncl: U.$('#f_vatIncl', el)?.checked });
+    U.$('.tsub', el).textContent = `${t.incl ? 'Before VAT' : 'Subtotal'} K${B.fmt(t.sub)}`; U.$('.tvat', el).textContent = t.vat ? `VAT K${B.fmt(t.vat)}${t.incl ? ' included' : ''}` : 'No VAT'; U.$('.ttot', el).textContent = `K${B.fmt(t.total)}`;
   };
+  // VAT is either added on top or already inside the prices, never both
+  el.addEventListener('change', e => { const o = { f_vat: '#f_vatIncl', f_vatIncl: '#f_vat' }[e.target.id]; if (o && e.target.checked && U.$(o, el)) U.$(o, el).checked = false; }, true);
   el.addEventListener('input', sum); el.addEventListener('change', sum);
   el.addEventListener('click', e => { const rm = e.target.closest('.lrm'); if (rm) { rm.closest('.lrow').remove(); if (!U.$('.lrow', el)) box.insertAdjacentHTML('beforeend', lineRow()); sum(); } });
   U.$('.addl', el).onclick = () => { box.insertAdjacentHTML('beforeend', lineRow()); U.$('.lrow:last-child .ld', box).focus(); };
@@ -126,7 +128,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
 
 B.quoteToInvoice = (q, after) => {
   const n = 'INV-' + B.next('invoice');
-  const iv = { no: n, date: B.today(), due: B.addDays(B.today(), B.get('clients', q.client)?.terms || S().payDays), client: q.client, division: q.division, vat: q.vat, quote: q.id, title: q.from ? `${q.from} to ${q.to}` : q.label, from: q.from, to: q.to, service: q.service, eyebrow: q.eyebrow, label: q.label, km: q.km, mins: q.mins, showKm: q.showKm, attn: q.attn, ref: q.ref, lines: structuredClone(q.lines) };
+  const iv = { no: n, date: B.today(), due: B.addDays(B.today(), B.get('clients', q.client)?.terms || S().payDays), client: q.client, division: q.division, vat: q.vat, vatIncl: q.vatIncl, quote: q.id, title: q.from ? `${q.from} to ${q.to}` : q.label, from: q.from, to: q.to, service: q.service, eyebrow: q.eyebrow, label: q.label, km: q.km, mins: q.mins, showKm: q.showKm, attn: q.attn, ref: q.ref, lines: structuredClone(q.lines) };
   B.put('invoices', iv); q.status = 'Invoiced'; q.invoice = iv.id; B.save();
   iv.lines.filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.n(l.qty); });
   B.save(); B.log(`Quotation ${q.no} turned into invoice ${n}`); after(); U.toast(`Invoice ${n} made from quotation ${q.no}`);

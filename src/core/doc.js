@@ -24,7 +24,7 @@ const table = lines => `<table class="tbl"><thead><tr><th>NO.</th><th>DESCRIPTIO
 const totals = (doc, label = 'TOTAL DUE', amount) => {
   const t = B.calc.totals(doc), big = amount ?? t.total;
   return `<div class="sum"><div class="w"><div class="lab">AMOUNT IN WORDS</div><p>${E(B.calc.words(big))}</p></div><div class="tot">
-  ${doc.vat ? `<div class="sl"><span>Subtotal</span><b>K${B.fmt(t.sub)}</b></div><div class="sl"><span>VAT ${B.fmt(S().vatRate, 0)}%</span><b>K${B.fmt(t.vat)}</b></div>` : ''}
+  ${doc.vat || doc.vatIncl ? `<div class="sl"><span>${t.incl ? 'Amount before VAT' : 'Subtotal'}</span><b>K${B.fmt(t.sub)}</b></div><div class="sl"><span>VAT ${B.fmt(S().vatRate, 0)}%${t.incl ? ' (included)' : ''}</span><b>K${B.fmt(t.vat)}</b></div>` : ''}
   <div class="big"><span>${label}<small>ZMW</small></span><b><em>K</em>${B.fmt(big)}</b></div></div></div>`;
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
@@ -51,7 +51,7 @@ B.doc = (kind, r) => {
   }
   if (kind === 'invoice') {
     const c = client(r.client), t = B.calc.totals(r), paid = B.calc.paid(r), bal = B.round(t.total - paid);
-    return `<article class="doc">${head()}<div class="ttl"><small>${r.vat ? 'TAX INVOICE' : 'INVOICE'}</small><h1>Invoice</h1></div>
+    return `<article class="doc">${head()}<div class="ttl"><small>${r.vat || r.vatIncl ? 'TAX INVOICE' : 'INVOICE'}</small><h1>Invoice</h1></div>
     ${hd(r.from && r.to ? `<small>${E((r.eyebrow || r.division || '').toUpperCase())}</small>${routeH(r)}<p>${E(r.service || '')}${s.vatNo ? ` · VAT no. ${E(s.vatNo)}` : ''}</p>` : `<small>${E((r.division || '').toUpperCase())}</small><h2 style="font-size:28px">${E(r.title || 'Invoice')}</h2><p>VAT no. ${E(s.vatNo)}</p>`, '', [['INVOICE NO.', r.no], ['DATE', B.dlong(r.date)], ['DUE DATE', B.dlong(r.due)]])}
     <div class="two">${party('BILL TO', r.attn ? { ...c, contact: r.attn } : c)}<div><div class="lab">PAYMENT</div><b>${bal <= 0.005 && t.total > 0 ? '<span class="stamp">PAID</span>' : `Balance K${B.fmt(bal)}`}</b>${paid ? `<p><span>Received</span>K${B.fmt(paid)}</p>` : ''}<p><span>Terms</span>${E(c.terms || s.payDays)} days</p>${r.ref ? `<p><span>Your PO</span>${E(r.ref)}</p>` : ''}${r.quote ? `<p><span>Quotation</span>${E(B.get('quotes', r.quote)?.no || '')}</p>` : ''}</div></div>
     ${r.from && r.to ? strip(r) : ''}${table(r.lines)}${totals(r, bal > 0.005 && paid ? 'BALANCE DUE' : 'TOTAL DUE', bal > 0.005 && paid ? bal : t.total)}

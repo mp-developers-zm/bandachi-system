@@ -17,7 +17,7 @@ const oldPrice = (desc, product, cost) => {
 // profit on the order, for the admin only
 const profit = (jc, cost = J.now(jc)) => {
   const o = B.isAdmin() && B.get('orders', jc.order); if (!o) return null;
-  const sell = B.calc.totals({ lines: o.lines || [], vat: false }).total, p = B.round(sell - cost);
+  const sell = B.calc.totals({ lines: o.lines || [], vatIncl: o.vatIncl }).sub, p = B.round(sell - cost);
   return { sell, cost, p, pct: sell > 0 ? Math.round(p / sell * 100) : 0 };
 };
 const profitNote = (jc, cost) => {
