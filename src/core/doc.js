@@ -146,13 +146,19 @@ B.doc = (kind, r) => {
     <p style="margin:26px 0 0;font-size:13.5px;line-height:1.55">${nl(r.to)}</p>
     <p style="margin:22px 0 0;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px">RE: ${E(String(r.subject || '').toUpperCase())}</p>
     <div style="margin-top:16px;font-size:13.5px;line-height:1.65">${String(r.body || '').split(/\n\n+/).map(p => `<p style="margin:0 0 12px">${nl(p)}</p>`).join('')}</div>
-    <div class="lsg" style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
+    ${B.letterSigners().map(p => `<div class="lsgc"><div class="lsgi" data-who="${p.who}"></div><b>${E(p.title.toUpperCase())} – ${E(p.name.toUpperCase())}</b><div class="lsgd" data-who="${p.who}">Date: ____________________</div></div>`).join('').replace(/^/, '<div class="lsg2">') + '</div>'}
     <div style="flex:1"></div>${foot()}</article>`;
   }
   return '';
 };
 
 // print in the offline copy; the preview frame blocks printing, so explain instead
+// who signs letters: the Chairman (the admin account) and, once chosen in Settings, the Secretary from their own account
+B.letterSigners = () => {
+  const s = B.D.settings, out = [{ who: 'chair', title: s.chairTitle || 'Chairman', name: s.chairName || s.signName || s.preparedBy || 'Chairman' }];
+  if (s.secUser) out.push({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
+  return out;
+};
 B.print = html => {
   if (window.self !== window.top) {
     B.ui.dialog({ title: 'Printing works in the offline copy', text: 'This preview blocks printing. Open bandachi-system.html on the computer, then use Print or Save as PDF there.', cancel: '', ok: 'OK' });

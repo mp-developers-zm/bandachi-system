@@ -28,6 +28,7 @@ core/doc
 core/vendor-html2canvas
 core/pdf
 core/approve
+core/cosign
 core/jobcost
 views/dashboard
 views/checks

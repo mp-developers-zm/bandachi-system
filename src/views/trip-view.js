@@ -5,9 +5,10 @@ const U = B.ui, E = B.esc, C = B.calc, L = B.logi;
 const CATS = ['Fuel', 'Toll or border', 'Allowance', 'Breakdown repair', 'Other'];
 
 B.showDoc = (title, html) => {
-  const sh = U.sheet({ title, wide: true, body: B.docView(html), foot: `<span class="sp"></span><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
+  const sh = U.sheet({ title, wide: true, body: B.docView(html), foot: `<span class="sp"></span><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   const fit = () => B.fitDoc(U.$('.docwrap', sh.el)); requestAnimationFrame(fit); addEventListener('resize', fit, { once: true });
   U.$('.pr', sh.el).onclick = () => B.print(html);
+  U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(title));
   return sh;
 };
 const viewFile = (f, title) => {

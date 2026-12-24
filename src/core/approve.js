@@ -42,13 +42,16 @@ const hashIt = (key, html) => {
   B.crypto.digest(html).then(h => { remember(fps, html, h); waiting.delete(html); refresh(key); }).catch(() => waiting.delete(html));
 };
 const approvalOf = key => B.D.approvals?.find(a => a.id === idOf(key) && a.key === key);
-const okFor = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
+const chairOk = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
+// letters also need the Secretary's own approval (core/cosign adds it)
+const okFor = (key, html) => chairOk(key, html) && (!A.coNeeds?.(key) || !!A.coOk?.(key, fpOf(html)));
 
 const sig = () => B.D.settings.signature || '';
 const signedBy = a => B.issuer ? B.issuer(a?.name || B.D.settings.signName || '') : a?.name || 'the admin';
 const stampSig = (html, a) => {
   const img = sig() ? `<img class="sgi" src="${E(sig())}" alt="Signature of ${E(signedBy(a))}">` : '';
   const who = `<small class="sgn">Approved by ${E(signedBy(a))}${a?.at ? `, ${E(B.d(String(a.at).slice(0, 10)))}` : ''}</small>`;
+  if (A.coStamp && html.includes('class="lsg2"')) return A.coStamp(html, a, true);
   if (html.includes('<div class="sg">')) return html.replace(/<div class="sg">([^<]*)<\/div>/, (m, t) => `<div class="sg signed">${img}${t}${who}</div>`);
   if (html.includes('<div class="lsg"')) return html.replace('<div class="lsg"', `${img ? `<div class="lsgi">${img}</div>` : ''}<div class="lsg"`).replace(/(<div class="lsg"[^>]*><b[^>]*>[^<]*<\/b><div[^>]*>[^<]*<\/div>)/, `$1${who}`);
   return html.replace('<div class="co">', `<div class="sign"><div></div><div class="sg signed">${img}SIGNATURE${who}</div><div></div></div><div class="co">`);
@@ -56,8 +59,9 @@ const stampSig = (html, a) => {
 // the document as it should show: signed if approved, marked as a draft if not
 const mark = (key, html) => {
   if (!key) return html.replace('<article class="doc', '<article data-dk="" class="draft doc');
-  if (okFor(key, html)) return stampSig(html.replace('<article class="doc', `<article data-dk="${E(key)}" class="signed doc`), approvalOf(key));
-  return html.replace('<article class="doc', `<article data-dk="${E(key)}" class="draft doc`);
+  if (okFor(key, html)) return stampSig(html.replace('<article class="doc', `<article data-dk="${E(key)}" data-st="ok" class="signed doc`), approvalOf(key));
+  const d = html.replace('<article class="doc', `<article data-dk="${E(key)}" data-st="${A.coState ? A.coState(key, html) : ''}" class="draft doc`);
+  return A.coStamp && d.includes('class="lsg2"') ? A.coStamp(d, approvalOf(key), false, key, html) : d;
 };
 
 // every document goes through here
@@ -73,7 +77,7 @@ const refresh = key => {
   const html = base.get(key); if (!html) return;
   document.querySelectorAll('article.doc[data-dk]').forEach(d => {
     if (d.dataset.dk !== key) return;
-    const was = d.classList.contains('signed'), now = okFor(key, html); if (was === now) return;
+    const t0 = document.createElement('div'); t0.innerHTML = mark(key, html); const st = t0.firstElementChild?.dataset.st ?? ''; if ((d.dataset.st ?? '') === st && d.classList.contains('signed') === (st === 'ok')) return;
     const t = document.createElement('div'); t.innerHTML = mark(key, html); const n = t.firstElementChild; if (!n) return;
     n.setAttribute('style', d.getAttribute('style') || ''); d.replaceWith(n);
   });
@@ -107,6 +111,8 @@ A.isOk = async key => {
   return okFor(key, html);
 };
 A.signedHtml = key => mark(key, base.get(key) || '');
+// what core/cosign needs from here
+A._ = { build, base, fps, remember, fpOf, idOf, argsOf, chairOk, sig, signedBy, bar: k => bar(k) };
 
 // printing and downloading as a PDF only once approved
 const print = B.print, pdf = B.pdf;
@@ -116,6 +122,7 @@ const gate = async (html, out, verb) => {
   const key = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   if (!key) return U().dialog({ title: 'Save it first', text: `Save the document, then the admin can approve it. It can be ${verb === 'print' ? 'printed' : 'downloaded'} once it is approved.`, cancel: '', ok: 'OK' });
   if (await A.isOk(key)) return out(A.signedHtml(key));
+  if (A.coGate && await A.coGate(key, out, verb)) return;
   if (B.isAdmin()) {
     if (!sig() && !(await A.sigSheet())) return;
     if (!(await U().dialog({ title: `Approve ${A.titleOf(key)}?`, text: 'Your signature goes on it, and it can then be printed or downloaded as a PDF by whoever can open it. If it changes later, it needs your approval again.', ok: verb === 'print' ? 'Approve and print' : 'Approve and download' }))) return;
@@ -131,6 +138,7 @@ if (pdf) B.pdf = (html, name) => gate(html, h => pdf(h, name), 'pdf');
 // the bar above a document in its window
 const bar = key => {
   if (key == null) return '';
+  if (key && A.coBar) { const cb = A.coBar(key); if (cb) return cb; }
   const html = base.get(key) || '', ok = key && okFor(key, html), a = approvalOf(key), admin = B.isAdmin();
   if (!key) return `<div class="apv draft" data-dk="">${B.ic('lock')}<span><b>Draft.</b> Save it, then the admin approves it before it can be printed.</span></div>`;
   if (ok) return `<div class="apv ok" data-dk="${E(key)}">${B.ic('check')}<span><b>Approved</b> by ${E(signedBy(a))}${a?.at ? ` on ${E(B.d(String(a.at).slice(0, 10)))}` : ''}. Ready to print or save as a PDF.</span>${admin ? `<button class="btn sm ghost apv-undo" data-dk="${E(key)}">Take back</button>` : ''}</div>`;
@@ -152,13 +160,14 @@ document.addEventListener('click', async e => {
 });
 
 // the admin's signature: a picture, kept in the shared settings (not in the website files)
-A.sigSheet = () => new Promise(done => {
+// mine: a signer's own signature, kept on their own account (the Secretary on letters)
+A.sigSheet = (mine = false) => new Promise(done => {
   const s = B.D.settings, ui = U();
-  let pic = s.signature || '';
-  const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">It goes on every document you approve. Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
+  let pic = (mine ? B.me()?.sig : s.signature) || '';
+  const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">${mine ? 'It goes on the letters you approve, under your name.' : 'It goes on every document you approve.'} Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
     <div class="sig-pad"><canvas width="600" height="200" aria-label="Sign here"></canvas><img class="sig-prev" alt="" ${pic ? `src="${E(pic)}"` : 'hidden'}></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ghost">${B.ic('plus')}Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp" hidden class="sig-up"></label><button class="btn ghost sig-clear">Clear</button></div>
-    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
+    ${mine ? '' : `<div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div>`}<p class="msg" style="color:var(--bad);min-height:18px"></p>`,
     foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sig-save">Save signature</button>` });
   const cv = ui.$('canvas', sh.el), x = cv.getContext('2d'), prev = ui.$('.sig-prev', sh.el); let drew = false, down = false;
   x.lineWidth = 3.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14294f';
@@ -180,7 +189,8 @@ A.sigSheet = () => new Promise(done => {
   ui.$('.sig-save', sh.el).onclick = () => {
     const out = pic || (drew ? cv.toDataURL('image/png') : '');
     if (!out) { ui.$('.msg', sh.el).textContent = 'Sign in the box or upload a picture first.'; return; }
-    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved');
+    if (mine) { const u = B.me(); if (!u) return close(false); u.sig = out; B.put('users', u); B.log('Signature saved'); }
+    else { s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved'); }
     ui.toast('Signature saved'); close(true);
   };
 });

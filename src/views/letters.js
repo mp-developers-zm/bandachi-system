@@ -6,9 +6,8 @@ const FIELDS = [
   { k: 'date', l: 'Date', t: 'date', req: true }, { k: 'no', l: 'Our reference' },
   { k: 'to', l: 'To (name and address)', t: 'area', wide: true, req: true, ph: 'The Procurement Manager\nCompany name\nP.O. Box, Town' },
   { k: 'subject', l: 'Subject', wide: true, req: true },
-  { k: 'body', l: 'Letter', t: 'area', wide: true, req: true, ph: 'Dear Sir or Madam,\n\n…\n\nYours faithfully,' },
-  { k: 'sign', l: 'Signed by' }, { k: 'role', l: 'Title under the name' }
-];
+  { k: 'body', l: 'Letter', t: 'area', wide: true, req: true, ph: 'Dear Sir or Madam,\n\n…\n\nYours faithfully,' }
+]; // the signers come from Settings › Company › Who signs letters
 const STARTERS = [
   ['Blank letter', '', 'Dear Sir or Madam,\n\n\n\nYours faithfully,'],
   ['Introduce Bandachi', 'Introduction of Bandachi Enterprises Limited as a supplier', 'Dear Sir or Madam,\n\nWe write to introduce Bandachi Enterprises Limited, a citizen-owned Zambian company that supplies mining and industrial equipment, builds and maintains electrical and water systems, and moves cargo with its own fleet.\n\nOur company profile is attached. We would welcome the chance to quote on your next requirement.\n\nYours faithfully,'],
@@ -31,10 +30,11 @@ const edit = (rec, again) => {
 };
 const show = (r, again) => {
   const html = B.doc('letter', r);
-  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
+  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   requestAnimationFrame(() => B.fitDoc(U.$('.docwrap', sh.el)));
   U.$('.pr', sh.el).onclick = () => B.print(html);
-  U.$('.cp', sh.el).onclick = () => U.copy(`${r.to}\n\nRE: ${r.subject}\n\n${r.body}\n\n${r.sign}\n${r.role}`);
+  U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(r.no, r.subject));
+  U.$('.cp', sh.el).onclick = () => U.copy(`${r.to}\n\nRE: ${r.subject}\n\n${r.body}\n\n${B.letterSigners().map(p => `${p.title.toUpperCase()} – ${p.name.toUpperCase()}`).join('\n')}`);
   U.$('.ed', sh.el).onclick = () => { sh.close(); edit(r, again); };
 };
 

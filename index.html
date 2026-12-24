@@ -1254,6 +1254,15 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 .terms-ed .doc .terms>.lab::after{content:"Edit";margin-left:12px;padding:3px 11px;border-radius:99px;background:#14294f;color:#fff;font-size:11px;font-weight:700;letter-spacing:0}
 .tform textarea{min-height:120px;line-height:1.55}
 .tform .tusual{margin-top:8px}
+
+.doc .lsg2{display:grid;grid-template-columns:repeat(2,minmax(0,240px));gap:56px;margin-top:26px}
+.doc .lsgc .lsgi{height:62px;display:flex;align-items:flex-end}
+.doc .lsgc .lsgi img{max-height:58px;max-width:210px;object-fit:contain;margin:0}
+.doc .lsgc b{display:block;border-top:1.5px solid #14294f;padding-top:6px;font-size:12.5px;letter-spacing:.02em}
+.doc .lsgc .lsgd{font-size:11.5px;color:#6a7690;margin-top:4px}
+.apv .who{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:4px;font-size:12.5px}
+.apv .who span{display:inline-flex;gap:5px;align-items:center}
+.apv .who .y{color:var(--ok,#1f8a4c)} .apv .who .n{color:var(--muted,#6a7690)}
 </style>
 </head>
 <body>
@@ -1288,7 +1297,7 @@ B.month = s => String(s || '').slice(0, 7);
 B.monthName = m => { const [y, mo] = m.split('-').map(Number); return `${MONL[mo - 1]} ${y}`; };
 B.initials = s => String(s || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'orders', 'jobcosts', 'squotes', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'files'];
+const COLLS = ['clients', 'quotes', 'invoices', 'payments', 'trips', 'trucks', 'fuel', 'services', 'products', 'suppliers', 'pos', 'projects', 'tenders', 'docs', 'orders', 'jobcosts', 'squotes', 'staff', 'payroll', 'expenses', 'letters', 'roles', 'users', 'attendance', 'work', 'messages', 'enquiries', 'jobs', 'activity', 'advances', 'tyres', 'runs', 'hires', 'parts', 'loans', 'waybills', 'rfqs', 'inspections', 'claims', 'petty', 'banklines', 'incidents', 'equipment', 'journals', 'cnotes', 'dnotes', 'assets', 'approvals', 'docreqs', 'signoffs', 'files'];
 B.COLLS = COLLS;
 let mem = null;
 // saving goes through the offline sync (core/sync): this device first, then the shared system when online
@@ -3782,13 +3791,19 @@ B.doc = (kind, r) => {
     <p style="margin:26px 0 0;font-size:13.5px;line-height:1.55">${nl(r.to)}</p>
     <p style="margin:22px 0 0;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px">RE: ${E(String(r.subject || '').toUpperCase())}</p>
     <div style="margin-top:16px;font-size:13.5px;line-height:1.65">${String(r.body || '').split(/\n\n+/).map(p => `<p style="margin:0 0 12px">${nl(p)}</p>`).join('')}</div>
-    <div class="lsg" style="margin-top:40px;width:240px;border-top:1.5px solid #14294f;padding-top:6px"><b style="font-size:13.5px">${E(r.sign || '')}</b><div style="font-size:12px;color:#6a7690">${E(r.role || '')}</div></div>
+    ${B.letterSigners().map(p => `<div class="lsgc"><div class="lsgi" data-who="${p.who}"></div><b>${E(p.title.toUpperCase())} – ${E(p.name.toUpperCase())}</b><div class="lsgd" data-who="${p.who}">Date: ____________________</div></div>`).join('').replace(/^/, '<div class="lsg2">') + '</div>'}
     <div style="flex:1"></div>${foot()}</article>`;
   }
   return '';
 };
 
 // print in the offline copy; the preview frame blocks printing, so explain instead
+// who signs letters: the Chairman (the admin account) and, once chosen in Settings, the Secretary from their own account
+B.letterSigners = () => {
+  const s = B.D.settings, out = [{ who: 'chair', title: s.chairTitle || 'Chairman', name: s.chairName || s.signName || s.preparedBy || 'Chairman' }];
+  if (s.secUser) out.push({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
+  return out;
+};
 B.print = html => {
   if (window.self !== window.top) {
     B.ui.dialog({ title: 'Printing works in the offline copy', text: 'This preview blocks printing. Open bandachi-system.html on the computer, then use Print or Save as PDF there.', cancel: '', ok: 'OK' });
@@ -3958,13 +3973,16 @@ const hashIt = (key, html) => {
   B.crypto.digest(html).then(h => { remember(fps, html, h); waiting.delete(html); refresh(key); }).catch(() => waiting.delete(html));
 };
 const approvalOf = key => B.D.approvals?.find(a => a.id === idOf(key) && a.key === key);
-const okFor = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
+const chairOk = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
+// letters also need the Secretary's own approval (core/cosign adds it)
+const okFor = (key, html) => chairOk(key, html) && (!A.coNeeds?.(key) || !!A.coOk?.(key, fpOf(html)));
 
 const sig = () => B.D.settings.signature || '';
 const signedBy = a => B.issuer ? B.issuer(a?.name || B.D.settings.signName || '') : a?.name || 'the admin';
 const stampSig = (html, a) => {
   const img = sig() ? `<img class="sgi" src="${E(sig())}" alt="Signature of ${E(signedBy(a))}">` : '';
   const who = `<small class="sgn">Approved by ${E(signedBy(a))}${a?.at ? `, ${E(B.d(String(a.at).slice(0, 10)))}` : ''}</small>`;
+  if (A.coStamp && html.includes('class="lsg2"')) return A.coStamp(html, a, true);
   if (html.includes('<div class="sg">')) return html.replace(/<div class="sg">([^<]*)<\/div>/, (m, t) => `<div class="sg signed">${img}${t}${who}</div>`);
   if (html.includes('<div class="lsg"')) return html.replace('<div class="lsg"', `${img ? `<div class="lsgi">${img}</div>` : ''}<div class="lsg"`).replace(/(<div class="lsg"[^>]*><b[^>]*>[^<]*<\/b><div[^>]*>[^<]*<\/div>)/, `$1${who}`);
   return html.replace('<div class="co">', `<div class="sign"><div></div><div class="sg signed">${img}SIGNATURE${who}</div><div></div></div><div class="co">`);
@@ -3972,8 +3990,9 @@ const stampSig = (html, a) => {
 // the document as it should show: signed if approved, marked as a draft if not
 const mark = (key, html) => {
   if (!key) return html.replace('<article class="doc', '<article data-dk="" class="draft doc');
-  if (okFor(key, html)) return stampSig(html.replace('<article class="doc', `<article data-dk="${E(key)}" class="signed doc`), approvalOf(key));
-  return html.replace('<article class="doc', `<article data-dk="${E(key)}" class="draft doc`);
+  if (okFor(key, html)) return stampSig(html.replace('<article class="doc', `<article data-dk="${E(key)}" data-st="ok" class="signed doc`), approvalOf(key));
+  const d = html.replace('<article class="doc', `<article data-dk="${E(key)}" data-st="${A.coState ? A.coState(key, html) : ''}" class="draft doc`);
+  return A.coStamp && d.includes('class="lsg2"') ? A.coStamp(d, approvalOf(key), false, key, html) : d;
 };
 
 // every document goes through here
@@ -3989,7 +4008,7 @@ const refresh = key => {
   const html = base.get(key); if (!html) return;
   document.querySelectorAll('article.doc[data-dk]').forEach(d => {
     if (d.dataset.dk !== key) return;
-    const was = d.classList.contains('signed'), now = okFor(key, html); if (was === now) return;
+    const t0 = document.createElement('div'); t0.innerHTML = mark(key, html); const st = t0.firstElementChild?.dataset.st ?? ''; if ((d.dataset.st ?? '') === st && d.classList.contains('signed') === (st === 'ok')) return;
     const t = document.createElement('div'); t.innerHTML = mark(key, html); const n = t.firstElementChild; if (!n) return;
     n.setAttribute('style', d.getAttribute('style') || ''); d.replaceWith(n);
   });
@@ -4023,6 +4042,8 @@ A.isOk = async key => {
   return okFor(key, html);
 };
 A.signedHtml = key => mark(key, base.get(key) || '');
+// what core/cosign needs from here
+A._ = { build, base, fps, remember, fpOf, idOf, argsOf, chairOk, sig, signedBy, bar: k => bar(k) };
 
 // printing and downloading as a PDF only once approved
 const print = B.print, pdf = B.pdf;
@@ -4032,6 +4053,7 @@ const gate = async (html, out, verb) => {
   const key = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   if (!key) return U().dialog({ title: 'Save it first', text: `Save the document, then the admin can approve it. It can be ${verb === 'print' ? 'printed' : 'downloaded'} once it is approved.`, cancel: '', ok: 'OK' });
   if (await A.isOk(key)) return out(A.signedHtml(key));
+  if (A.coGate && await A.coGate(key, out, verb)) return;
   if (B.isAdmin()) {
     if (!sig() && !(await A.sigSheet())) return;
     if (!(await U().dialog({ title: `Approve ${A.titleOf(key)}?`, text: 'Your signature goes on it, and it can then be printed or downloaded as a PDF by whoever can open it. If it changes later, it needs your approval again.', ok: verb === 'print' ? 'Approve and print' : 'Approve and download' }))) return;
@@ -4047,6 +4069,7 @@ if (pdf) B.pdf = (html, name) => gate(html, h => pdf(h, name), 'pdf');
 // the bar above a document in its window
 const bar = key => {
   if (key == null) return '';
+  if (key && A.coBar) { const cb = A.coBar(key); if (cb) return cb; }
   const html = base.get(key) || '', ok = key && okFor(key, html), a = approvalOf(key), admin = B.isAdmin();
   if (!key) return `<div class="apv draft" data-dk="">${B.ic('lock')}<span><b>Draft.</b> Save it, then the admin approves it before it can be printed.</span></div>`;
   if (ok) return `<div class="apv ok" data-dk="${E(key)}">${B.ic('check')}<span><b>Approved</b> by ${E(signedBy(a))}${a?.at ? ` on ${E(B.d(String(a.at).slice(0, 10)))}` : ''}. Ready to print or save as a PDF.</span>${admin ? `<button class="btn sm ghost apv-undo" data-dk="${E(key)}">Take back</button>` : ''}</div>`;
@@ -4068,13 +4091,14 @@ document.addEventListener('click', async e => {
 });
 
 // the admin's signature: a picture, kept in the shared settings (not in the website files)
-A.sigSheet = () => new Promise(done => {
+// mine: a signer's own signature, kept on their own account (the Secretary on letters)
+A.sigSheet = (mine = false) => new Promise(done => {
   const s = B.D.settings, ui = U();
-  let pic = s.signature || '';
-  const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">It goes on every document you approve. Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
+  let pic = (mine ? B.me()?.sig : s.signature) || '';
+  const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">${mine ? 'It goes on the letters you approve, under your name.' : 'It goes on every document you approve.'} Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
     <div class="sig-pad"><canvas width="600" height="200" aria-label="Sign here"></canvas><img class="sig-prev" alt="" ${pic ? `src="${E(pic)}"` : 'hidden'}></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ghost">${B.ic('plus')}Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp" hidden class="sig-up"></label><button class="btn ghost sig-clear">Clear</button></div>
-    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
+    ${mine ? '' : `<div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div>`}<p class="msg" style="color:var(--bad);min-height:18px"></p>`,
     foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sig-save">Save signature</button>` });
   const cv = ui.$('canvas', sh.el), x = cv.getContext('2d'), prev = ui.$('.sig-prev', sh.el); let drew = false, down = false;
   x.lineWidth = 3.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14294f';
@@ -4096,7 +4120,8 @@ A.sigSheet = () => new Promise(done => {
   ui.$('.sig-save', sh.el).onclick = () => {
     const out = pic || (drew ? cv.toDataURL('image/png') : '');
     if (!out) { ui.$('.msg', sh.el).textContent = 'Sign in the box or upload a picture first.'; return; }
-    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved');
+    if (mine) { const u = B.me(); if (!u) return close(false); u.sig = out; B.put('users', u); B.log('Signature saved'); }
+    else { s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved'); }
     ui.toast('Signature saved'); close(true);
   };
 });
@@ -4121,6 +4146,120 @@ B.views.approvals = (root) => {
 // Needs attention counts the waiting ones for the admin
 const alerts = B.calc?.alerts;
 if (alerts) B.calc.alerts = () => { const a = alerts(); const n = B.isAdmin() ? A.waiting().length : 0; if (n) a.unshift({ k: 'warn', ic: 'doc', t: `${n} ${n === 1 ? 'document' : 'documents'} to approve`, s: 'Staff are waiting to print them', go: '#approvals' }); return a; };
+})();
+
+/* core/cosign */
+(()=>{
+/* Letters on the headed paper need two approvals: the Chairman (the admin account) and the Secretary
+   chosen in Settings, each from their own account. Each signature goes on the letter only when that person
+   approves this exact version, and the letter prints or downloads only once both have. The Secretary's
+   approval is kept in "signoffs", which the server lets each person write only for themselves. */
+const A = B.approve, I = A._, U = () => B.ui, E = B.esc, S = () => B.D.settings;
+const isLetter = key => String(key).startsWith('letter:');
+const soId = (key, u) => I.idOf(key).slice(0, 88) + '__' + String(u).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30);
+const secOf = key => { const u = S().secUser; return u ? B.D.signoffs?.find(x => x.id === soId(key, u) && x.key === key && x.by === u) : null; };
+const unesc = v => String(v || '').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const day = at => (at ? B.d(String(at).slice(0, 10)) : '');
+const raw = key => I.base.get(key) || '';
+
+A.isSigner = () => !!S().secUser && B.session === S().secUser;
+A.coNeeds = key => isLetter(key) && !!S().secUser;
+A.coOk = (key, fp) => { const s = secOf(key); return !!(s && fp && s.fp === fp); };
+A.coState = (key, html) => (A.coNeeds(key) ? `${I.chairOk(key, html) ? 1 : 0}${A.coOk(key, I.fpOf(html)) ? 1 : 0}` : '');
+// letters still waiting for the Secretary
+A.coWaiting = () => !S().secUser ? [] : B.D.letters.filter(r => { const key = `letter:${r.id}`, s = secOf(key); if (!s) return true; const f = I.fpOf(raw(key)); return f ? s.fp !== f : false; });
+
+// each signer's signature, only where that signer approved this version
+A.coStamp = (html, a, full, key, rawHtml) => {
+  const k = key || unesc(/data-dk="([^"]*)"/.exec(html)?.[1]), r = rawHtml || raw(k), so = secOf(k);
+  const chairIn = full || I.chairOk(k, r), secIn = !!so && (full || A.coOk(k, I.fpOf(r)));
+  const put = (h, who, img, alt, at) => h.replace(`<div class="lsgi" data-who="${who}"></div>`, `<div class="lsgi" data-who="${who}">${img ? `<img src="${E(img)}" alt="${E(alt)}">` : ''}</div>`)
+    .replace(`<div class="lsgd" data-who="${who}">Date: ____________________</div>`, `<div class="lsgd" data-who="${who}">Date: ${E(day(at))}</div>`);
+  let h = html;
+  if (chairIn) h = put(h, 'chair', I.sig(), 'Signature of the Chairman', a?.at);
+  if (secIn) h = put(h, 'sec', so.sig, 'Signature of the Secretary', so.at);
+  return h;
+};
+
+// the Secretary approves from their own account; their saved signature goes with the approval
+A.signoff = async key => {
+  if (!A.isSigner() || !A.coNeeds(key)) return false;
+  if (!B.me()?.sig && !(await A.sigSheet(true))) return false;
+  const me = B.me(), x = I.argsOf(key); if (!x || !me?.sig) { U().toast('That letter is no longer here'); return false; }
+  const html = I.build(x[0], x[1]); I.remember(I.base, key, html);
+  const fp = await B.crypto.digest(html); I.remember(I.fps, html, fp);
+  const title = S().secTitle || 'Secretary';
+  B.put('signoffs', { id: soId(key, B.session), key, fp, by: B.session, name: S().secName || me.name, title, sig: me.sig, at: new Date().toISOString() });
+  B.log(`Approved ${A.titleOf(key)} as ${title}`);
+  A.refresh(key); return true;
+};
+A.unsign = key => { const s = secOf(key); if (s && s.by === B.session) { B.del('signoffs', s.id); B.log(`Took back the approval of ${A.titleOf(key)}`); A.refresh(key); } };
+
+const people = () => { const [c, s] = B.letterSigners(); return { c, s }; };
+// printing or downloading a letter: whoever is signed in approves their own part, then it goes out once both have
+A.coGate = async (key, out, verb) => {
+  if (!A.coNeeds(key)) return false;
+  const r = raw(key), fp = I.fpOf(r) || await B.crypto.digest(r), { c, s } = people(), what = verb === 'print' ? 'printed' : 'downloaded';
+  const chair = I.chairOk(key, r), sec = A.coOk(key, fp);
+  if (B.isAdmin() && !chair) {
+    if (!I.sig() && !(await A.sigSheet())) return true;
+    if (!(await U().dialog({ title: `Approve ${A.titleOf(key)} as ${c.title}?`, text: sec ? `Your signature goes on it. ${s.name} has already approved it as ${s.title}, so it can then be ${what}.` : `Your signature goes on it. It can be ${what} once ${s.name} also approves it as ${s.title}, from their own account.`, ok: 'Approve and sign' }))) return true;
+    if (!(await A.approve(key))) return true;
+  } else if (A.isSigner() && !sec) {
+    if (!(await U().dialog({ title: `Approve ${A.titleOf(key)} as ${s.title}?`, text: chair ? `Your saved signature goes on it. ${c.name} has already approved it as ${c.title}, so it can then be ${what}.` : `Your saved signature goes on it. It can be ${what} once ${c.name} also approves it as ${c.title}.`, ok: 'Approve and sign' }))) return true;
+    if (!(await A.signoff(key))) return true;
+  }
+  if (await A.isOk(key)) { out(A.signedHtml(key)); return true; }
+  A.request(key);
+  const r2 = raw(key), left = [!I.chairOk(key, r2) && `${c.title} (${c.name})`, !A.coOk(key, I.fpOf(r2)) && `${s.title} (${s.name})`].filter(Boolean).join(' and ');
+  U().dialog({ title: 'Waiting for approval', text: `Letters need two approvals, each from the signer's own account. Still to approve: ${left}. It can be ${what} once both have approved.`, cancel: '', ok: 'OK' });
+  return true;
+};
+
+// the bar above a letter: who has approved, and the button for whoever is signed in
+A.coBar = key => {
+  if (!A.coNeeds(key)) return '';
+  const r = raw(key), ch = I.chairOk(key, r), sc = A.coOk(key, I.fpOf(r)), all = ch && sc, { c, s } = people(), k = E(key);
+  const tag = (ok, p) => `<span class="${ok ? 'y' : 'n'}">${B.ic(ok ? 'check' : 'lock')}${E(p.title)}, ${E(p.name)}: ${ok ? 'approved' : 'waiting'}</span>`;
+  const btn = B.isAdmin() ? (ch ? `<button class="btn sm ghost apv-undo" data-dk="${k}">Take back mine</button>` : `<button class="btn sm dark apv-go" data-dk="${k}">${B.ic('check')}Approve and sign</button>`)
+    : A.isSigner() ? (sc ? `<button class="btn sm ghost co-undo" data-dk="${k}">Take back mine</button>` : `<button class="btn sm dark co-go" data-dk="${k}">${B.ic('check')}Approve and sign</button>`) : '';
+  return `<div class="apv ${all ? 'ok' : 'draft'}" data-dk="${k}">${B.ic(all ? 'check' : 'lock')}<span><b>${all ? 'Approved by both signers.' : 'Needs two approvals.'}</b> ${all ? 'Ready to print or download.' : 'It can be printed or downloaded once both approve, each from their own account.'}<span class="who">${tag(ch, c)}${tag(sc, s)}</span></span>${btn}</div>`;
+};
+document.addEventListener('click', async e => {
+  const go = e.target.closest?.('.co-go'), undo = e.target.closest?.('.co-undo');
+  if (go) { go.disabled = true; if (await A.signoff(unesc(go.dataset.dk))) U().toast('Approved and signed'); else go.disabled = false; }
+  if (undo && await U().dialog({ title: 'Take back your approval?', text: 'Your signature comes off the letter, and it cannot be printed until you approve it again.', ok: 'Take back', danger: true })) A.unsign(unesc(undo.dataset.dk));
+});
+
+// the Secretary's Approvals page: the letters waiting for them, and their own signature
+const view = B.views.approvals;
+B.views.approvals = (root, arg) => {
+  if (B.isAdmin() || !A.isSigner()) return view(root, arg);
+  const ui = U(), again = () => B.views.approvals(root), list = A.coWaiting(), done = B.D.letters.filter(r => !list.includes(r));
+  const row = (r, act) => `<div class="li"><span class="ic${act ? '' : ' ok'}">${B.ic(act ? 'doc' : 'check')}</span><span class="t"><b>${E(r.no || '')}</b><span>${E(r.subject || '')} · ${E(B.d(r.date))}</span></span><button class="btn sm ghost co-see" data-id="${E(r.id)}">See it</button></div>`;
+  root.innerHTML = ui.band({ title: 'Approvals', sub: `Letters need your approval as ${S().secTitle || 'Secretary'} before they can be printed. Your saved signature goes on the letters you approve.`, acts: `<button class="btn white co-sig">${B.ic('edit')}${B.me()?.sig ? 'My signature' : 'Add my signature'}</button>`, figs: [{ l: 'Waiting', v: String(list.length), hot: list.length > 0 }] }) + `
+  <div class="content"><div class="card"><header><h2>Waiting for you</h2></header>${list.length ? `<div class="list">${list.map(r => row(r, true)).join('')}</div>` : '<p class="muted pad">Nothing is waiting for you.</p>'}</div>
+  ${done.length ? `<div class="card"><header><h2>Approved by you</h2></header><div class="list">${done.map(r => row(r, false)).join('')}</div></div>` : ''}</div>`;
+  ui.$('.co-sig', root).onclick = async () => { if (await A.sigSheet(true)) again(); };
+  ui.$$('.co-see', root).forEach(b => (b.onclick = () => { const r = B.get('letters', b.dataset.id); if (!r) return; const sh = B.showDoc(r.subject || r.no, B.doc('letter', r)); const t = setInterval(() => { if (!sh?.el?.isConnected) { clearInterval(t); again(); } }, 600); }));
+};
+const alerts = B.calc?.alerts;
+if (alerts) B.calc.alerts = () => { const a = alerts(); const n = !B.isAdmin() && A.isSigner() ? A.coWaiting().length : 0; if (n) a.unshift({ k: 'warn', ic: 'doc', t: `${n} ${n === 1 ? 'letter' : 'letters'} to approve`, s: 'Waiting for your signature', go: '#approvals' }); return a; };
+
+// Settings: who signs letters
+const panel = A.sigPanel, bind = A.bindSigPanel;
+A.sigPanel = () => {
+  const s = S(), users = B.D.users.filter(u => u.id !== B.session && !B.role(u)?.admin);
+  return panel() + `<h3 style="margin-top:24px">Who signs letters</h3><p class="muted" style="margin-top:0">Letters on the headed paper need two approvals. Each person approves from their own account, and only then does their signature go on the letter.</p>
+  <div class="form co-form"><div class="f"><label for="co-ct">First signer's title</label><input id="co-ct" maxlength="40" value="${E(s.chairTitle || 'Chairman')}"></div><div class="f"><label for="co-cn">First signer's name (you, the admin)</label><input id="co-cn" maxlength="60" value="${E(s.chairName || s.signName || '')}"></div>
+  <div class="f"><label for="co-su">Second signer's account</label><select id="co-su"><option value="">Nobody yet</option>${users.map(u => `<option value="${E(u.id)}"${u.id === s.secUser ? ' selected' : ''}>${E(u.name)}</option>`).join('')}</select></div><div class="f"><label for="co-st">Second signer's title</label><input id="co-st" maxlength="40" value="${E(s.secTitle || 'Secretary')}"></div>
+  <div class="f wide"><label for="co-sn">Name printed for the second signer</label><input id="co-sn" maxlength="60" value="${E(s.secName || '')}" placeholder="As it should show on letters"></div></div><button class="btn dark co-save" style="margin-top:12px">Save signers</button>`;
+};
+A.bindSigPanel = (root, again) => {
+  bind(root, again);
+  const b = B.ui.$('.co-save', root); if (!b) return;
+  b.onclick = () => { const v = id => B.ui.$(id, root).value.trim(), s = S(); s.chairTitle = v('#co-ct') || 'Chairman'; s.chairName = v('#co-cn'); s.secUser = v('#co-su'); s.secTitle = v('#co-st') || 'Secretary'; s.secName = v('#co-sn'); B.save(); B.log('Letter signers changed'); B.ui.toast('Signers saved'); again(); };
+};
 })();
 
 /* core/jobcost */
@@ -5281,9 +5420,8 @@ const FIELDS = [
   { k: 'date', l: 'Date', t: 'date', req: true }, { k: 'no', l: 'Our reference' },
   { k: 'to', l: 'To (name and address)', t: 'area', wide: true, req: true, ph: 'The Procurement Manager\nCompany name\nP.O. Box, Town' },
   { k: 'subject', l: 'Subject', wide: true, req: true },
-  { k: 'body', l: 'Letter', t: 'area', wide: true, req: true, ph: 'Dear Sir or Madam,\n\n…\n\nYours faithfully,' },
-  { k: 'sign', l: 'Signed by' }, { k: 'role', l: 'Title under the name' }
-];
+  { k: 'body', l: 'Letter', t: 'area', wide: true, req: true, ph: 'Dear Sir or Madam,\n\n…\n\nYours faithfully,' }
+]; // the signers come from Settings › Company › Who signs letters
 const STARTERS = [
   ['Blank letter', '', 'Dear Sir or Madam,\n\n\n\nYours faithfully,'],
   ['Introduce Bandachi', 'Introduction of Bandachi Enterprises Limited as a supplier', 'Dear Sir or Madam,\n\nWe write to introduce Bandachi Enterprises Limited, a citizen-owned Zambian company that supplies mining and industrial equipment, builds and maintains electrical and water systems, and moves cargo with its own fleet.\n\nOur company profile is attached. We would welcome the chance to quote on your next requirement.\n\nYours faithfully,'],
@@ -5306,10 +5444,11 @@ const edit = (rec, again) => {
 };
 const show = (r, again) => {
   const html = B.doc('letter', r);
-  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
+  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   requestAnimationFrame(() => B.fitDoc(U.$('.docwrap', sh.el)));
   U.$('.pr', sh.el).onclick = () => B.print(html);
-  U.$('.cp', sh.el).onclick = () => U.copy(`${r.to}\n\nRE: ${r.subject}\n\n${r.body}\n\n${r.sign}\n${r.role}`);
+  U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(r.no, r.subject));
+  U.$('.cp', sh.el).onclick = () => U.copy(`${r.to}\n\nRE: ${r.subject}\n\n${r.body}\n\n${B.letterSigners().map(p => `${p.title.toUpperCase()} – ${p.name.toUpperCase()}`).join('\n')}`);
   U.$('.ed', sh.el).onclick = () => { sh.close(); edit(r, again); };
 };
 
@@ -5455,9 +5594,10 @@ const U = B.ui, E = B.esc, C = B.calc, L = B.logi;
 const CATS = ['Fuel', 'Toll or border', 'Allowance', 'Breakdown repair', 'Other'];
 
 B.showDoc = (title, html) => {
-  const sh = U.sheet({ title, wide: true, body: B.docView(html), foot: `<span class="sp"></span><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
+  const sh = U.sheet({ title, wide: true, body: B.docView(html), foot: `<span class="sp"></span><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   const fit = () => B.fitDoc(U.$('.docwrap', sh.el)); requestAnimationFrame(fit); addEventListener('resize', fit, { once: true });
   U.$('.pr', sh.el).onclick = () => B.print(html);
+  U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(title));
   return sh;
 };
 const viewFile = (f, title) => {
@@ -7674,7 +7814,7 @@ const atobSafe = k => { try { return atob(k.split('.')[1].replace(/-/g, '+').rep
 const U = B.ui, E = B.esc;
 // sections: [name, icon, pages]; page: [route, label, icon, module ('*' = everyone, 'a|b' = either one, 'admin' = admin only, 'mod:sens' needs that sensitive key), short tab label]
 const NAV = [
-  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['checks', 'Checks', 'flag', '*'], ['files', 'Files', 'doc', '*'], ['approvals', 'Approvals', 'check', 'admin']]],
+  ['Today', 'grid', [['dashboard', 'Dashboard', 'home', 'dashboard'], ['tasks', 'Tasks', 'check', '*'], ['chat', 'Team chat', 'whats', '*', 'Chat'], ['checks', 'Checks', 'flag', '*'], ['files', 'Files', 'doc', '*'], ['approvals', 'Approvals', 'check', 'approver']]],
   ['Sales', 'quote', [['enquiries', 'Enquiries', 'search', 'enquiries'], ['clients', 'Clients', 'client', '*'], ['quotes', 'Quotations', 'quote', 'quotes'], ['orders', 'Orders', 'cart', 'quotes|stock'], ['suppliers', 'Suppliers and buying', 'box', 'quotes', 'Suppliers'], ['invoices', 'Invoices and receipts', 'invoice', 'invoices', 'Invoices'], ['credit', 'Credit and statements', 'client', 'invoices', 'Credit'], ['letters', 'Letters', 'doc', 'letters']]],
   ['Logistics', 'truck', [['trips', 'Trips', 'route', 'trips'], ['waybills', 'Delivery notes', 'note', 'trips'], ['fleet', 'Fleet and fuel', 'truck', 'fleet', 'Fleet'], ['tracking', 'Client tracking', 'pin', 'trips', 'Tracking'], ['inspections', 'Truck checks', 'check', 'fleet', 'Checks'], ['incidents', 'Incidents', 'flag', 'fleet'], ['parts', 'Parts store', 'wrench', 'fleet', 'Parts'], ['treports', 'Transport reports', 'chart', 'trips', 'Reports']]],
   ['Supply and tenders', 'box', [['stock', 'Stock and buying', 'box', 'stock', 'Stock'], ['rfq', 'Supplier prices', 'cart', 'stock', 'Prices'], ['equipment', 'Equipment', 'wrench', 'stock'], ['tenders', 'Tenders', 'star', 'tenders'], ['projects', 'Projects', 'hard', 'projects'], ['compliance', 'Compliance papers', 'shield', '*', 'Papers']]],
@@ -7684,10 +7824,10 @@ const NAV = [
 ];
 const ALIAS = { receipts: 'invoices' };
 const ROUTES = Object.fromEntries(NAV.flatMap(g => g[2].map(r => [r[0], { r, g }])));
-B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); return m === '*' || (m === 'admin' ? B.isAdmin() : m.split('|').some(B.can) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
+B.allowed = route => { const x = ROUTES[route]; if (!x) return false; const [m, sens] = x.r[3].split(':'); if (m === 'approver') return B.isAdmin() || !!B.approve?.isSigner?.(); return m === '*' || (m === 'admin' ? B.isAdmin() : m.split('|').some(B.can) && (m !== 'payroll' || B.sees('payroll')) && (!sens || B.sees(sens))); };
 B.theme = () => { const t = B.D.settings.theme, dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.documentElement.style.colorScheme = dark ? 'dark' : 'light'; };
 
-const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length + B.jobcost.waiting().length : 0) : k === 'orders' ? (B.isAdmin() ? 0 : B.jobcost.badge()) : 0);
+const badge = k => (k === 'checks' ? B.checks().filter(c => c.k === 'bad').length : k === 'tasks' ? B.jobs.badge() : k === 'chat' ? B.chat.unread() : k === 'approvals' ? (B.isAdmin() ? B.approve.waiting().length + B.jobcost.waiting().length : B.approve.isSigner?.() ? B.approve.coWaiting().length : 0) : k === 'orders' ? (B.isAdmin() ? 0 : B.jobcost.badge()) : 0);
 const secPages = g => g[2].filter(r => B.allowed(r[0]));
 const secBadge = g => g[2].reduce((s, r) => s + (B.allowed(r[0]) && r[0] !== 'checks' ? badge(r[0]) : 0), 0);
 const railBtn = g => { const p = secPages(g); return p.length ? `<a href="#${p[0][0]}" class="rb" data-g="${E(g[0])}" aria-label="${E(g[0])}">${B.ic(g[1])}<span class="tip">${E(g[0])}</span><b class="badge" data-gb="${E(g[0])}" hidden></b></a>` : ''; };
