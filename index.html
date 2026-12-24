@@ -3665,7 +3665,9 @@ const totals = (doc, label = 'TOTAL DUE', amount) => {
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
 const terms = txt => `<div class="terms"><div class="lab">TERMS</div>${String(txt || '').split('\n').filter(Boolean).map(t => { const m = t.match(/^([^.]{2,24}\.)\s+(.+)$/); return `<p>${m ? `<b>${E(m[1])}</b> ${E(m[2])}` : E(t)}</p>`; }).join('')}</div>`;
-const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
+// the person named on documents: the name in Settings (Name on documents), never a sign-in account like "Admin"
+B.issuer = by => { const v = String(by || '').trim(); return !v || /^(u_)?admin$/i.test(v) || B.D.users.some(u => !u.staff && (u.name === v || u.id === v)) ? (S().preparedBy || v) : v; };
+const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(B.issuer(by).toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
 const accept = c => `<div class="accept"><div class="lab">ACCEPTED BY THE CLIENT</div><p>We accept this quotation and its terms${c.name ? ` for ${E(c.name)}` : ''}.</p><div class="sign"><div>NAME</div><div>SIGNATURE AND STAMP</div><div>DATE</div></div></div>`;
 const hd = (eyebrow, title, rows, big) => `<div class="hd"><div class="l">${eyebrow}</div><div class="nbox"><div><span>${rows[0][0]}</span><b>${E(rows[0][1])}</b></div>${rows.slice(1).map(([k, v]) => `<div><span>${k}</span><b>${E(v)}</b></div>`).join('')}</div></div>`;
 
@@ -3849,7 +3851,7 @@ const approvalOf = key => B.D.approvals?.find(a => a.id === idOf(key) && a.key =
 const okFor = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
 
 const sig = () => B.D.settings.signature || '';
-const signedBy = a => a?.name || B.name('users', a?.by) || 'the admin';
+const signedBy = a => B.issuer ? B.issuer(a?.name || B.D.settings.signName || '') : a?.name || 'the admin';
 const stampSig = (html, a) => {
   const img = sig() ? `<img class="sgi" src="${E(sig())}" alt="Signature of ${E(signedBy(a))}">` : '';
   const who = `<small class="sgn">Approved by ${E(signedBy(a))}${a?.at ? `, ${E(B.d(String(a.at).slice(0, 10)))}` : ''}</small>`;
@@ -3898,7 +3900,7 @@ A.approve = async key => {
   const x = argsOf(key); if (!x) { U().toast('That document is no longer here'); return false; }
   const html = build(x[0], x[1]); remember(base, key, html);
   const fp = await B.crypto.digest(html); remember(fps, html, fp);
-  B.put('approvals', { id: idOf(key), key, fp, by: B.session, name: B.D.settings.signName || B.me()?.name || 'Admin', at: new Date().toISOString() });
+  B.put('approvals', { id: idOf(key), key, fp, by: B.session, name: B.D.settings.signName || B.D.settings.preparedBy || B.me()?.name || 'Admin', at: new Date().toISOString() });
   B.D.docreqs.filter(q => q.key === key).forEach(q => B.del('docreqs', q.id));
   B.log(`Approved ${A.titleOf(key)}`);
   refresh(key); return true;
@@ -3960,7 +3962,7 @@ A.sigSheet = () => new Promise(done => {
   const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">It goes on every document you approve. Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
     <div class="sig-pad"><canvas width="600" height="200" aria-label="Sign here"></canvas><img class="sig-prev" alt="" ${pic ? `src="${E(pic)}"` : 'hidden'}></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ghost">${B.ic('plus')}Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp" hidden class="sig-up"></label><button class="btn ghost sig-clear">Clear</button></div>
-    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || B.me()?.name || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
+    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
     foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sig-save">Save signature</button>` });
   const cv = ui.$('canvas', sh.el), x = cv.getContext('2d'), prev = ui.$('.sig-prev', sh.el); let drew = false, down = false;
   x.lineWidth = 3.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14294f';
@@ -3982,7 +3984,7 @@ A.sigSheet = () => new Promise(done => {
   ui.$('.sig-save', sh.el).onclick = () => {
     const out = pic || (drew ? cv.toDataURL('image/png') : '');
     if (!out) { ui.$('.msg', sh.el).textContent = 'Sign in the box or upload a picture first.'; return; }
-    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || B.me()?.name || 'Admin'; B.save(); B.log('Admin signature saved');
+    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved');
     ui.toast('Signature saved'); close(true);
   };
 });
@@ -4489,7 +4491,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     { t: 'h', l: 'Money and sign-off' },
     { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true }, { k: 'vatIncl', l: `Prices already include VAT at ${s.vatRate}%`, t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
     kind === 'quote' && { k: 'accept', l: 'Add a box for the client to sign and accept the quotation', t: 'check', wide: true },
-    { k: 'by', l: 'Prepared by', d: B.me()?.name || s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
+    { k: 'by', l: 'Prepared by', d: s.preparedBy, hint: 'The name printed on the document. The usual name is set in Settings › Company.' }, { k: 'note', l: 'Note for the office (not printed)' }
   ].filter(Boolean);
   const stockOpts = B.D.products.map(p => `<option value="${E(p.id)}">${E(p.name)} · K${B.fmt(p.price)}</option>`).join('');
   const body = `${U.form(fields, r)}<h4 class="fsec" style="margin:22px 0 10px">Lines</h4><div class="lines">${r.lines.map(lineRow).join('')}</div>
@@ -4684,7 +4686,7 @@ O.invoice = async (o, after = () => {}) => {
   const short = O.short(o);
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
-  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
+  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: S().preparedBy });
   (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;
@@ -4922,7 +4924,7 @@ B.poEdit = (rec, after = () => {}) => {
     const o = U.read(sh.el, OF(), r); if (!o) return; o.lines = read();
     if (o.origin !== 'import') IMP.forEach(k => delete o[k]);
     if (!o.lines.length) return U.toast('Add at least one item');
-    if (isNew) { o.no = 'PO-' + B.pad(B.next('po'), 4); o.by = B.me()?.name || ''; }
+    if (isNew) { o.no = 'PO-' + B.pad(B.next('po'), 4); o.by = B.D.settings.preparedBy || ''; }
     if (o.squote && !o.client) o.client = B.get('squotes', o.squote)?.client;
     B.put('pos', o);
     if (o.squote) { const q = B.get('squotes', o.squote); if (q) { q.status = 'Accepted'; q.po = o.id; B.put('squotes', q); } }

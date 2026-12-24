@@ -83,7 +83,7 @@ O.invoice = async (o, after = () => {}) => {
   const short = O.short(o);
   if (short.length && !(await U.dialog({ title: 'Not enough in stock', text: `${short.map(x => `${x.p.name}: ordered ${B.fmt(x.l.qty, 0)}, ${B.fmt(x.p.stock, 0)} in stock`).join('. ')}. Make the invoice anyway?`, ok: 'Make the invoice' }))) return O.open(o.id, after);
   const n = 'INV-' + B.next('invoice'), cl = B.get('clients', o.client);
-  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: B.me()?.name || S().preparedBy });
+  const iv = B.put('invoices', { no: n, date: B.today(), due: B.addDays(B.today(), cl?.terms || S().payDays), client: o.client, division: o.division, vat: o.vat, vatIncl: o.vatIncl, order: o.id, quote: o.quote, title: o.title || `Order ${o.no}`, ref: o.ref, lines: structuredClone(o.lines || []), by: S().preparedBy });
   (o.lines || []).filter(l => l.product).forEach(l => { const p = B.get('products', l.product); if (p) p.stock = B.n(p.stock) - B.jobcost.offShelf(o, l); });
   if (o.quote) { const q = B.get('quotes', o.quote); if (q) { q.status = 'Invoiced'; q.invoice = iv.id; } }
   Object.assign(o, { status: 'Invoiced', invoice: iv.id, invoicedBy: B.session || '', invoicedAt: new Date().toISOString() }); delete o.reason;

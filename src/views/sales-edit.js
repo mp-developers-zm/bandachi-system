@@ -73,7 +73,7 @@ B.editDoc = (kind, rec, after = () => {}) => {
     { t: 'h', l: 'Money and sign-off' },
     { k: 'vat', l: `Add VAT at ${s.vatRate}%`, t: 'check', wide: true }, { k: 'vatIncl', l: `Prices already include VAT at ${s.vatRate}%`, t: 'check', wide: true, hint: 'The total stays as typed and the VAT inside it is shown.' },
     kind === 'quote' && { k: 'accept', l: 'Add a box for the client to sign and accept the quotation', t: 'check', wide: true },
-    { k: 'by', l: 'Prepared by', d: B.me()?.name || s.preparedBy }, { k: 'note', l: 'Note for the office (not printed)' }
+    { k: 'by', l: 'Prepared by', d: s.preparedBy, hint: 'The name printed on the document. The usual name is set in Settings › Company.' }, { k: 'note', l: 'Note for the office (not printed)' }
   ].filter(Boolean);
   const stockOpts = B.D.products.map(p => `<option value="${E(p.id)}">${E(p.name)} · K${B.fmt(p.price)}</option>`).join('');
   const body = `${U.form(fields, r)}<h4 class="fsec" style="margin:22px 0 10px">Lines</h4><div class="lines">${r.lines.map(lineRow).join('')}</div>

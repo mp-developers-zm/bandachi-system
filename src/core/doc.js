@@ -29,7 +29,9 @@ const totals = (doc, label = 'TOTAL DUE', amount) => {
 };
 const bank = () => `<div class="bank"><div class="lab">BANK DETAILS</div><h4>${E(S().bank)}</h4><small>ACCOUNT NAME</small><p>${E(S().accName)}</p><small>ACCOUNT NUMBER</small><p>${E(S().accNo)}</p><small>BANK ADDRESS</small><p>${E(S().bankAddr)}</p></div>`;
 const terms = txt => `<div class="terms"><div class="lab">TERMS</div>${String(txt || '').split('\n').filter(Boolean).map(t => { const m = t.match(/^([^.]{2,24}\.)\s+(.+)$/); return `<p>${m ? `<b>${E(m[1])}</b> ${E(m[2])}` : E(t)}</p>`; }).join('')}</div>`;
-const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(String(by || '').toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
+// the person named on documents: the name in Settings (Name on documents), never a sign-in account like "Admin"
+B.issuer = by => { const v = String(by || '').trim(); return !v || /^(u_)?admin$/i.test(v) || B.D.users.some(u => !u.staff && (u.name === v || u.id === v)) ? (S().preparedBy || v) : v; };
+const sign = (by, date, a = 'PREPARED BY', b = 'SIGNATURE') => `<div class="sign"><div><b>${E(B.issuer(by).toUpperCase())}</b>${a}</div><div class="sg">${b}</div><div>${date ? `<b>${E(B.dlong(date))}</b>` : ''}DATE</div></div>`;
 const accept = c => `<div class="accept"><div class="lab">ACCEPTED BY THE CLIENT</div><p>We accept this quotation and its terms${c.name ? ` for ${E(c.name)}` : ''}.</p><div class="sign"><div>NAME</div><div>SIGNATURE AND STAMP</div><div>DATE</div></div></div>`;
 const hd = (eyebrow, title, rows, big) => `<div class="hd"><div class="l">${eyebrow}</div><div class="nbox"><div><span>${rows[0][0]}</span><b>${E(rows[0][1])}</b></div>${rows.slice(1).map(([k, v]) => `<div><span>${k}</span><b>${E(v)}</b></div>`).join('')}</div></div>`;
 

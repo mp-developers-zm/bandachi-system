@@ -45,7 +45,7 @@ const approvalOf = key => B.D.approvals?.find(a => a.id === idOf(key) && a.key =
 const okFor = (key, html) => { const a = approvalOf(key), f = fpOf(html); return !!(a && f && a.fp === f); };
 
 const sig = () => B.D.settings.signature || '';
-const signedBy = a => a?.name || B.name('users', a?.by) || 'the admin';
+const signedBy = a => B.issuer ? B.issuer(a?.name || B.D.settings.signName || '') : a?.name || 'the admin';
 const stampSig = (html, a) => {
   const img = sig() ? `<img class="sgi" src="${E(sig())}" alt="Signature of ${E(signedBy(a))}">` : '';
   const who = `<small class="sgn">Approved by ${E(signedBy(a))}${a?.at ? `, ${E(B.d(String(a.at).slice(0, 10)))}` : ''}</small>`;
@@ -94,7 +94,7 @@ A.approve = async key => {
   const x = argsOf(key); if (!x) { U().toast('That document is no longer here'); return false; }
   const html = build(x[0], x[1]); remember(base, key, html);
   const fp = await B.crypto.digest(html); remember(fps, html, fp);
-  B.put('approvals', { id: idOf(key), key, fp, by: B.session, name: B.D.settings.signName || B.me()?.name || 'Admin', at: new Date().toISOString() });
+  B.put('approvals', { id: idOf(key), key, fp, by: B.session, name: B.D.settings.signName || B.D.settings.preparedBy || B.me()?.name || 'Admin', at: new Date().toISOString() });
   B.D.docreqs.filter(q => q.key === key).forEach(q => B.del('docreqs', q.id));
   B.log(`Approved ${A.titleOf(key)}`);
   refresh(key); return true;
@@ -156,7 +156,7 @@ A.sigSheet = () => new Promise(done => {
   const sh = ui.sheet({ title: 'Your signature', body: `<p class="muted" style="margin-top:0">It goes on every document you approve. Upload a picture of it (PNG with a clear background works best), or sign in the box.</p>
     <div class="sig-pad"><canvas width="600" height="200" aria-label="Sign here"></canvas><img class="sig-prev" alt="" ${pic ? `src="${E(pic)}"` : 'hidden'}></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><label class="btn ghost">${B.ic('plus')}Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp" hidden class="sig-up"></label><button class="btn ghost sig-clear">Clear</button></div>
-    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || B.me()?.name || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
+    <div class="form" style="margin-top:14px"><div class="f wide"><label for="sig-n">Name printed under it</label><input id="sig-n" maxlength="60" value="${E(s.signName || s.preparedBy || '')}"></div></div><p class="msg" style="color:var(--bad);min-height:18px"></p>`,
     foot: `<span class="sp"></span><button class="btn cancel">Cancel</button><button class="btn dark sig-save">Save signature</button>` });
   const cv = ui.$('canvas', sh.el), x = cv.getContext('2d'), prev = ui.$('.sig-prev', sh.el); let drew = false, down = false;
   x.lineWidth = 3.2; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14294f';
@@ -178,7 +178,7 @@ A.sigSheet = () => new Promise(done => {
   ui.$('.sig-save', sh.el).onclick = () => {
     const out = pic || (drew ? cv.toDataURL('image/png') : '');
     if (!out) { ui.$('.msg', sh.el).textContent = 'Sign in the box or upload a picture first.'; return; }
-    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || B.me()?.name || 'Admin'; B.save(); B.log('Admin signature saved');
+    s.signature = out; s.signName = ui.$('#sig-n', sh.el).value.trim() || s.preparedBy || 'Admin'; B.save(); B.log('Admin signature saved');
     ui.toast('Signature saved'); close(true);
   };
 });

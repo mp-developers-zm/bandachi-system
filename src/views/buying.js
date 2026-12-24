@@ -107,7 +107,7 @@ B.poEdit = (rec, after = () => {}) => {
     const o = U.read(sh.el, OF(), r); if (!o) return; o.lines = read();
     if (o.origin !== 'import') IMP.forEach(k => delete o[k]);
     if (!o.lines.length) return U.toast('Add at least one item');
-    if (isNew) { o.no = 'PO-' + B.pad(B.next('po'), 4); o.by = B.me()?.name || ''; }
+    if (isNew) { o.no = 'PO-' + B.pad(B.next('po'), 4); o.by = B.D.settings.preparedBy || ''; }
     if (o.squote && !o.client) o.client = B.get('squotes', o.squote)?.client;
     B.put('pos', o);
     if (o.squote) { const q = B.get('squotes', o.squote); if (q) { q.status = 'Accepted'; q.po = o.id; B.put('squotes', q); } }
