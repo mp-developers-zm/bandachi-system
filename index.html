@@ -7283,7 +7283,8 @@ const openClaim = (id, again) => {
     if (how === 'Petty cash' && X.pettyBal() < B.n(c.amount)) return U.toast(`Petty cash has only ${B.money(X.pettyBal())}. Top it up first.`);
     c.status = 'Paid'; c.paidOn = B.today(); c.how = how;
     if (how === 'Petty cash') B.put('petty', { date: B.today(), kind: 'out', amount: B.n(c.amount), what: `Claim ${c.no} · ${c.what}`, claim: c.id });
-    B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: filesOf(c).length ? `Slip with claim ${c.no}` : '', files: filesOf(c), claim: c.id });
+    // a claim whose spending is already in Expenses (e.g. an order's costs) only settles what is owed, so it adds no second expense
+    if (!c.covered) B.put('expenses', { date: c.date, division: 'Admin', cat: c.cat, amount: B.n(c.amount), payee: B.name('users', c.by), note: `Claim ${c.no}: ${c.what}`, receipt: filesOf(c).length ? `Slip with claim ${c.no}` : '', files: filesOf(c), claim: c.id });
     B.log(`Claim ${c.no} paid, ${how.toLowerCase()}`); const btn = U.$('.pc', sh.el) || U.$('.pb', sh.el); U.confetti(btn); setTimeout(() => { sh.close(); again(); }, 300);
   };
   U.$('.pc', sh.el)?.addEventListener('click', () => pay('Petty cash'));
