@@ -108,23 +108,25 @@ A.isOk = async key => {
 };
 A.signedHtml = key => mark(key, base.get(key) || '');
 
-// printing and saving as PDF only once approved
-const print = B.print;
-B.print = async html => {
+// printing and downloading as a PDF only once approved
+const print = B.print, pdf = B.pdf;
+const gate = async (html, out, verb) => {
   const m = /<article data-dk="([^"]*)"/.exec(String(html || ''));
-  if (!m) return print(html);
+  if (!m) return out(html);
   const key = m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-  if (!key) return U().dialog({ title: 'Save it first', text: 'Save the document, then the admin can approve it. It can be printed once it is approved.', cancel: '', ok: 'OK' });
-  if (await A.isOk(key)) return print(A.signedHtml(key));
+  if (!key) return U().dialog({ title: 'Save it first', text: `Save the document, then the admin can approve it. It can be ${verb === 'print' ? 'printed' : 'downloaded'} once it is approved.`, cancel: '', ok: 'OK' });
+  if (await A.isOk(key)) return out(A.signedHtml(key));
   if (B.isAdmin()) {
     if (!sig() && !(await A.sigSheet())) return;
-    if (!(await U().dialog({ title: `Approve ${A.titleOf(key)}?`, text: 'Your signature goes on it, and it can then be printed or saved as a PDF by whoever can open it. If it changes later, it needs your approval again.', ok: 'Approve and print' }))) return;
-    if (await A.approve(key)) print(A.signedHtml(key));
+    if (!(await U().dialog({ title: `Approve ${A.titleOf(key)}?`, text: 'Your signature goes on it, and it can then be printed or downloaded as a PDF by whoever can open it. If it changes later, it needs your approval again.', ok: verb === 'print' ? 'Approve and print' : 'Approve and download' }))) return;
+    if (await A.approve(key)) out(A.signedHtml(key));
     return;
   }
   A.request(key);
-  U().dialog({ title: 'Waiting for the admin', text: 'This document is a draft until the admin approves it. The admin has been asked. Once approved, you can print it or save it as a PDF, with the admin\'s signature on it.', cancel: '', ok: 'OK' });
+  U().dialog({ title: 'Waiting for the admin', text: 'This document is a draft until the admin approves it. The admin has been asked. Once approved, you can print it or download it as a PDF, with the admin\'s signature on it.', cancel: '', ok: 'OK' });
 };
+B.print = html => gate(html, print, 'print');
+if (pdf) B.pdf = (html, name) => gate(html, h => pdf(h, name), 'pdf');
 
 // the bar above a document in its window
 const bar = key => {

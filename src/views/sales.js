@@ -32,11 +32,12 @@ B.openDoc = (kind, id, after = () => {}) => {
   if (kind === 'receipt') acts.push({ label: 'Open the invoice', icon: 'invoice', fn: () => { sh.close(); B.openDoc('invoice', r.invoice, after); } });
   const html = B.doc(kind, r);
   const sh = U.sheet({ title: `${{ quote: 'Quotation', invoice: 'Invoice', receipt: 'Receipt' }[kind]} ${r.no}`, wide: true, body: B.docView(html),
-    foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span><button class="btn wa">${B.ic('whats')}Copy message</button><button class="btn dark pr">${B.ic('print')}Print or PDF</button>` });
+    foot: `<button class="btn ghost more-b">${B.ic('dots')}More</button><span class="sp"></span><button class="btn wa">${B.ic('whats')}Copy message</button><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   const fit = () => B.fitDoc(U.$('.docwrap', sh.el)); requestAnimationFrame(fit); addEventListener('resize', fit, { once: true });
   // tap the terms on the quotation to change them (the Edit mark is on screen only, never printed)
   if (kind === 'quote' && B.can('quotes')) { sh.el.classList.add('terms-ed'); sh.el.addEventListener('click', e => { if (e.target.closest('.doc .terms')) { sh.close(); B.editTerms(r, after); } }); }
   U.$('.pr', sh.el).onclick = () => B.print(html);
+  U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(r.no, B.name('clients', kind === 'receipt' ? B.get('invoices', r.invoice)?.client : r.client)));
   U.$('.wa', sh.el).onclick = () => U.copy(waText(kind, r), 'Message copied. Paste it into WhatsApp or an email.');
   U.$('.more-b', sh.el).onclick = e => U.menu(e.currentTarget, acts);
 };

@@ -25,6 +25,8 @@ core/extras
 core/extras2
 core/books
 core/doc
+core/vendor-html2canvas
+core/pdf
 core/approve
 core/jobcost
 views/dashboard
