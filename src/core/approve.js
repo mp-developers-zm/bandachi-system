@@ -115,7 +115,7 @@ A.signedHtml = key => mark(key, base.get(key) || '');
 A._ = { build, base, fps, remember, fpOf, idOf, argsOf, chairOk, sig, signedBy, bar: k => bar(k) };
 
 // printing and downloading as a PDF only once approved
-const print = B.print, pdf = B.pdf;
+const print = B.print, pdf = B.pdf, docx = B.docx;
 const gate = async (html, out, verb) => {
   const m = /<article data-dk="([^"]*)"/.exec(String(html || ''));
   if (!m) return out(html);
@@ -134,6 +134,7 @@ const gate = async (html, out, verb) => {
 };
 B.print = html => gate(html, print, 'print');
 if (pdf) B.pdf = (html, name) => gate(html, h => pdf(h, name), 'pdf');
+if (docx) B.docx = (html, name) => gate(html, h => docx(h, name), 'word');
 
 // the bar above a document in its window
 const bar = key => {

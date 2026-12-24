@@ -30,10 +30,11 @@ const edit = (rec, again) => {
 };
 const show = (r, again) => {
   const html = B.doc('letter', r);
-  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn pr">${B.ic('print')}Print</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
+  const sh = U.sheet({ title: r.subject, wide: true, body: B.docView(html), foot: `<button class="btn ghost ed">${B.ic('edit')}Edit</button><span class="sp"></span><button class="btn cp">${B.ic('copy')}Copy text</button><button class="btn pr">${B.ic('print')}Print</button><button class="btn dlw">${B.ic('doc')}Download Word</button><button class="btn dark dlp">${B.ic('down')}Download PDF</button>` });
   requestAnimationFrame(() => B.fitDoc(U.$('.docwrap', sh.el)));
   U.$('.pr', sh.el).onclick = () => B.print(html);
   U.$('.dlp', sh.el).onclick = () => B.pdf(html, B.pdfName(r.no, r.subject));
+  U.$('.dlw', sh.el).onclick = () => B.docx(html, B.pdfName(r.no, r.subject));
   U.$('.cp', sh.el).onclick = () => U.copy(`${r.to}\n\nRE: ${r.subject}\n\n${r.body}\n\n${B.letterSigners().map(p => `${p.title.toUpperCase()} – ${p.name.toUpperCase()}`).join('\n')}`);
   U.$('.ed', sh.el).onclick = () => { sh.close(); edit(r, again); };
 };

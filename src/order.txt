@@ -27,6 +27,7 @@ core/books
 core/doc
 core/vendor-html2canvas
 core/pdf
+core/docx
 core/approve
 core/cosign
 core/jobcost
