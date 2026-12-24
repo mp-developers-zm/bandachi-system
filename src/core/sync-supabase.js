@@ -71,6 +71,12 @@ SB.whoami = async () => {
 SB.loginPeople = () => SB.rpc('bandachi_login_people');
 SB.login = (user, key) => SB.rpc('bandachi_login', { p_user: user, p_key: key });
 SB.setLogin = key => SB.rpc('bandachi_set_login', { p_key: key });
+// PIN resets: a person asks, the admin approves (or resets straight away), the person sets a new PIN within a day
+SB.pinAsk = user => SB.rpc('bandachi_pin_ask', { p_user: user });
+SB.pinReset = user => SB.rpc('bandachi_pin_reset', { p_user: user });
+SB.pinReject = user => SB.rpc('bandachi_pin_reject', { p_user: user });
+SB.pinResets = () => SB.rpc('bandachi_pin_resets');
+SB.pinSetReset = (user, key) => SB.rpc('bandachi_pin_set_reset', { p_user: user, p_key: key });
 SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: String(code).trim(), p_app_user: appUser });
 SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });

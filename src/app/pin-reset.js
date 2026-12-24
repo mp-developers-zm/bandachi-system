@@ -49,6 +49,41 @@ const R = B.pinReset = {
     U.$$('.pr-no', root).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (!u) return; if (!(await U.dialog({ title: `Turn down ${u.name}'s request?`, text: 'Their PIN stays as it is. They can ask again.', ok: 'Turn down', danger: true }))) return; R.reject(u); again(); }));
   }
 };
+// with the server: the sign-in screen asks the server, and the admin approves there
+const SBx = () => (B.supa?.config?.() ? B.supa : null);
+R.serverButton = (host, p, pd) => {
+  if (!SBx() || U.$('.forgot', host)) return;
+  host.insertAdjacentHTML('beforeend', '<button class="btn ghost sm forgot" style="margin-top:12px">Forgot your PIN?</button>');
+  const b = U.$('.forgot', host);
+  b.onclick = async () => {
+    if (!(await U.dialog({ title: 'Ask the admin for a new PIN?', text: 'The admin gets your request. Once they approve it, tap your name here again and choose a new PIN. It works once, within a day.', ok: 'Send request' }))) return;
+    b.disabled = true; let r = null; try { await SBx().auto(); r = await SBx().pinAsk(p.id); } catch { r = null; }
+    if (r === 'approved') { pd.say(''); U.toast('The admin already approved a new PIN. Go back and tap your name.'); b.textContent = 'Approved: go back and tap your name'; return; }
+    if (r === 'asked') { b.textContent = 'Request sent to the admin'; U.toast('Request sent. Once the admin approves it, tap your name again.'); return; }
+    b.disabled = false; pd.say('Could not send the request. Check the internet and try again.');
+  };
+};
+// the admin resets a person's PIN on the server: the old one stops working and they choose a new one, within a day
+R.adminReset = async (u, again) => {
+  const sb = SBx();
+  if (!sb) { u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); B.log(`Admin reset ${u.name}'s PIN`); U.toast(`${u.name} sets a new PIN at the next sign-in`); again?.(); return; }
+  if (!(await U.dialog({ title: `Reset ${u.name}'s PIN?`, text: `Their current PIN stops working now. Within the next day, ${u.name.split(' ')[0]} taps their name on the sign-in screen and chooses a new PIN. You never see it.`, ok: 'Reset PIN' }))) return;
+  let r = null; try { r = await sb.pinReset(u.id); } catch { r = null; }
+  if (r !== 'ok') return U.toast('Could not reset it. Check the internet and try again.');
+  u.pinHash = ''; u.fails = 0; u.lockUntil = 0; u.pinAsk = null; B.put('users', u); B.log(`Admin reset ${u.name}'s PIN`);
+  U.toast(`Done. ${u.name} can choose a new PIN within a day.`); again?.();
+};
+// requests waiting on the server, shown in Settings › Access
+R.srvPanel = async (root, again) => {
+  const box = U.$('.pinreq-srv', root), sb = SBx(); if (!box || !sb || !B.isAdmin()) return;
+  let rows = []; try { rows = (await sb.pinResets()) || []; } catch { return; }
+  const waiting = rows.filter(r => !r.until), open = rows.filter(r => r.until);
+  if (!rows.length) { box.innerHTML = ''; return; }
+  const nm = id => B.name('users', id);
+  box.innerHTML = `<div class="note warn" style="margin:0 0 16px"><b>PIN resets</b>${waiting.map(r => `<div class="li" style="margin-top:8px"><span class="t"><b>${E(nm(r.app_user))}</b><span>Forgot their PIN · asked ${E(B.d(String(r.asked_at).slice(0, 10)))}</span></span><button class="btn sm dark ps-ok" data-u="${E(r.app_user)}">Approve</button><button class="btn sm ghost ps-no" data-u="${E(r.app_user)}">Turn down</button></div>`).join('')}${open.map(r => `<div class="li" style="margin-top:8px"><span class="t"><b>${E(nm(r.app_user))}</b><span>Approved. They can choose a new PIN until ${E(new Date(r.until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</span></span></div>`).join('')}</div>`;
+  U.$$('.ps-ok', box).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (u) await R.adminReset(u, again); }));
+  U.$$('.ps-no', box).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (!u || !(await U.dialog({ title: `Turn down ${u.name}'s request?`, text: 'Their PIN stays as it is. They can ask again.', ok: 'Turn down', danger: true }))) return; try { await sb.pinReject(u.id); } catch {} B.log(`Admin turned down a PIN reset for ${u.name}`); again(); }));
+};
 // the admin sees waiting requests in Needs attention
 const base = B.calc.alerts;
 B.calc.alerts = () => { const a = base(); if (B.isAdmin()) R.pending().forEach(u => a.unshift({ k: 'warn', ic: 'lock', t: `${u.name} forgot their PIN`, s: 'Approve or turn down the reset in Settings', go: '#settings/access' })); return a; };

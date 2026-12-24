@@ -40,7 +40,7 @@ B.views.settings = (root, arg) => {
   if (arg && ['access', 'org', 'company', 'money', 'hours', 'sync', 'backup'].includes(arg)) { tab = arg; history.replaceState(null, '', '#settings'); }
   const again = () => B.views.settings(root);
   let body = '';
-  if (tab === 'access') body = B.pinReset.panel() + access();
+  if (tab === 'access') body = '<div class="pinreq-srv"></div>' + B.pinReset.panel() + access();
   if (tab === 'org') body = B.orgUI.html();
   if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>` + B.approve.sigPanel();
   if (tab === 'money') body = U.form(MONEY, S()) + `<h3>PAYE bands (monthly)</h3><p class="muted">2026 bands from ZRA. Update them when the 2027 budget changes them.</p><div class="form">${S().paye.map(([top, rate], i) => `<div class="f"><label>Up to (K)</label><input class="pt" data-i="${i}" value="${top == null || top === Infinity ? '' : top}" placeholder="No limit"></div><div class="f"><label>Rate (%)</label><input class="pr" data-i="${i}" value="${rate}"></div>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
@@ -49,7 +49,7 @@ B.views.settings = (root, arg) => {
   if (tab === 'backup') body = `<p class="muted" style="margin-top:0">${B.sync.backend ? 'Everything is saved on this device and in the shared online system.' : 'Everything is saved on this device.'} Download a backup every week as well and keep it somewhere safe.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn dark bk">${B.ic('copy')}Download a backup</button><label class="btn ghost">Restore a backup<input type="file" accept=".bandachi,.json,application/json" class="rs" hidden></label><button class="btn ghost danger rsd">${B.sync.backend ? 'Refresh this device from the shared system' : 'Start again with sample data'}</button></div><h3 style="margin-top:26px">Sample data</h3><p class="muted" style="margin-top:0">The system now starts empty, ready for Bandachi's real records. For training, you can load made-up sample records and clear them again later. Real records are not touched.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost lsd">${B.ic('plus')}Load sample data</button><button class="btn ghost danger csd">Clear sample data</button><button class="btn ghost bsd">Bring back what was cleared on this device</button></div>`;
   root.innerHTML = U.band({ title: 'Settings', sub: 'Only the admin sees this page.' }) + `<div class="content"><div class="card"><div class="tools">${U.tabs([['access', 'People and access'], ['org', 'Departments'], ['company', 'Company'], ['money', 'Tax and rates'], ['hours', 'Work hours'], ['sync', 'Online sync'], ['backup', 'Backup']], tab)}</div>${body}</div></div>`;
   U.bindTabs(root, k => { tab = k; again(); });
-  B.pinReset.bindPanel(root, again);
+  B.pinReset.bindPanel(root, again); B.pinReset.srvPanel(root, again);
   if (tab === 'sync') B.syncUI.bindSettings(root, again);
   if (tab === 'org') B.orgUI.bind(root, again);
   if (tab === 'company') B.approve.bindSigPanel(root, again);
@@ -67,7 +67,7 @@ B.views.settings = (root, arg) => {
       if (e.target.value === '__new') { e.target.value = u.role; return roleSheet({ mods: ['dashboard'] }, again, nr => { u.role = nr.id; B.put('users', u); B.log(`${u.name} is now ${nr.name}`); again(); }); }
       u.role = e.target.value; B.save(); B.log(`${u.name} is now ${B.role(u)?.name}`); U.toast(`${u.name}: ${B.role(u)?.name}`); };
     U.$$('.sn', tr).forEach(c => (c.onchange = () => { u.sens = U.$$('.sn:checked', tr).map(x => x.dataset.k); B.save(); B.log(`${u.name}: sensitive access ${c.checked ? 'approved' : 'removed'} for ${c.dataset.k}`); U.toast(c.checked ? 'Approved' : 'Access removed'); }));
-    U.$('.um', tr).onclick = e => U.menu(e.currentTarget, [{ label: 'Reset PIN', icon: 'lock', fn: () => { u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); U.toast(`${u.name} will set a new PIN at next sign-in`); again(); } }, { label: u.active ? 'Switch off sign-in' : 'Switch sign-in back on', icon: u.active ? 'x' : 'check', fn: () => { u.active = !u.active; B.save(); again(); } }]);
+    U.$('.um', tr).onclick = e => U.menu(e.currentTarget, [{ label: 'Reset PIN', icon: 'lock', fn: () => B.pinReset.adminReset(u, again) }, { label: u.active ? 'Switch off sign-in' : 'Switch sign-in back on', icon: u.active ? 'x' : 'check', fn: () => { u.active = !u.active; B.save(); again(); } }]);
   });
   U.$$('.rolec', root).forEach(b => (b.onclick = () => { const r = B.get('roles', b.dataset.r); if (r.admin) return U.toast('The admin role always sees everything'); roleSheet(r, again); }));
   U.$$('.nr', root).forEach(b => b.addEventListener('click', () => roleSheet({ mods: ['dashboard'] }, again)));

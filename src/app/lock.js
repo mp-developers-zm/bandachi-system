@@ -87,13 +87,14 @@ B.gate = () => {
         try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
         if (r === 'ok') { if (was !== p.id) B.sync.switchTo(was, p.id); return arrive(p, d, t => pd.say(t)); }
         if (r === 'wrong') return 'That PIN is not right.';
+        if (r === 'reset') return setReset(p, u, was);
         if (typeof r === 'string' && r.startsWith('locked:')) return `Too many wrong tries. Wait ${Math.ceil(+r.slice(7) / 60)} minute(s), then try again.`;
         if (r === 'inactive') return 'This account is switched off. Ask the admin.';
         if (r === 'no pin') {
           // first time with the server: the PIN this person already uses on their own device becomes their PIN everywhere
           if (was === p.id && u && (await localOk())) { try { await SB.setLogin(key); } catch {} B.log?.(`${u.name}'s PIN now works on every device`); enter(u); return ''; }
           if (was === p.id && u && !u.pinHash) return setFirst(p, u, d);
-          return `${first} has no PIN on the server yet. ${first} signs in once on the phone or computer they already use, then the PIN works on every device.`;
+          return `${first} has no PIN yet. Tap Forgot your PIN? below to ask the admin, then set one here once they approve.`;
         }
         if (r != null) return 'Could not sign in. Try again.';
       }
@@ -106,7 +107,23 @@ B.gate = () => {
       }
       return 'Connect to the internet to sign in.';
     }, pick);
+    if (server && p.id !== 'u_admin') B.pinReset?.serverButton(host, p, pd);
     return pd;
+  };
+  // the admin approved a new PIN: choose it twice, then sign in
+  const setReset = (p, u, was) => {
+    const easy = x => /^(\d)\1{4}$/.test(x) || '0123456789'.includes(x) || '9876543210'.includes(x), nm = String(p.name || '').split(' ')[0];
+    let first = '';
+    setTimeout(() => { const pp = pad(host, `${nm}, set your new PIN`, 'The admin approved a new PIN for you. Choose 5 digits. Only you know them.', async d => {
+      if (!first) { if (easy(d)) return 'Too easy to guess. Pick another five digits.'; first = d; U.$('h1', host).textContent = 'Type it once more'; return ''; }
+      if (d !== first) { first = ''; U.$('h1', host).textContent = `${nm}, set your new PIN`; return 'Those did not match. Start again.'; }
+      let r = null; try { r = await SB.pinSetReset(p.id, await B.crypto.loginKey(p.id, d)); } catch { r = null; }
+      if (r === 'not approved') return 'The approval has run out. Ask the admin again.';
+      if (r !== 'ok') return 'Could not save the new PIN. Check the internet and try again.';
+      if (was !== p.id) B.sync.switchTo(was, p.id);
+      return arrive(p, d, t => pp.say(t));
+    }, pick); }, 0);
+    return '';
   };
   // a person with no PIN at all yet (a new account on its own device): choose one, and it works everywhere
   const setFirst = (p, u, typed = '') => {

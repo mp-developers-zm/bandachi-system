@@ -45,7 +45,7 @@ A.signoff = async key => {
 };
 A.unsign = key => { const s = secOf(key); if (s && s.by === B.session) { B.del('signoffs', s.id); B.log(`Took back the approval of ${A.titleOf(key)}`); A.refresh(key); } };
 
-const people = () => { const [c, s] = B.letterSigners(); return { c, s }; };
+const people = () => { const ps = B.letterSigners(); return { c: ps.find(p => p.who === 'chair'), s: ps.find(p => p.who === 'sec') }; };
 // printing or downloading a letter: whoever is signed in approves their own part, then it goes out once both have
 A.coGate = async (key, out, verb) => {
   if (!A.coNeeds(key)) return false;

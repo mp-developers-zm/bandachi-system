@@ -1255,7 +1255,7 @@ table.bk tr.click{cursor:pointer}@media(hover:hover){table.bk tr.click:hover td{
 .tform textarea{min-height:120px;line-height:1.55}
 .tform .tusual{margin-top:8px}
 
-.doc .lsg2{display:grid;grid-template-columns:repeat(2,minmax(0,240px));gap:56px;margin-top:26px}
+.doc .lsg2{display:grid;grid-template-columns:minmax(0,260px);gap:14px;margin-top:22px}
 .doc .lsgc .lsgi{height:62px;display:flex;align-items:flex-end}
 .doc .lsgc .lsgi img{max-height:58px;max-width:210px;object-fit:contain;margin:0}
 .doc .lsgc b{display:block;border-top:1.5px solid #14294f;padding-top:6px;font-size:12.5px;letter-spacing:.02em}
@@ -1879,6 +1879,12 @@ SB.whoami = async () => {
 SB.loginPeople = () => SB.rpc('bandachi_login_people');
 SB.login = (user, key) => SB.rpc('bandachi_login', { p_user: user, p_key: key });
 SB.setLogin = key => SB.rpc('bandachi_set_login', { p_key: key });
+// PIN resets: a person asks, the admin approves (or resets straight away), the person sets a new PIN within a day
+SB.pinAsk = user => SB.rpc('bandachi_pin_ask', { p_user: user });
+SB.pinReset = user => SB.rpc('bandachi_pin_reset', { p_user: user });
+SB.pinReject = user => SB.rpc('bandachi_pin_reject', { p_user: user });
+SB.pinResets = () => SB.rpc('bandachi_pin_resets');
+SB.pinSetReset = (user, key) => SB.rpc('bandachi_pin_set_reset', { p_user: user, p_key: key });
 SB.claimAdmin = (code, appUser) => SB.rpc('bandachi_claim_admin', { p_code: String(code).trim(), p_app_user: appUser });
 SB.link = (appUser, email) => SB.rpc('bandachi_link', { p_app_user: appUser, p_email: String(email).trim().toLowerCase() });
 SB.unlink = appUser => SB.rpc('bandachi_unlink', { p_app_user: appUser });
@@ -3801,7 +3807,8 @@ B.doc = (kind, r) => {
 // who signs letters: the Chairman (the admin account) and, once chosen in Settings, the Secretary from their own account
 B.letterSigners = () => {
   const s = B.D.settings, out = [{ who: 'chair', title: s.chairTitle || 'Chairman', name: s.chairName || s.signName || s.preparedBy || 'Chairman' }];
-  if (s.secUser) out.push({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
+  // the Secretary's block on top, the Chairman's under it
+  if (s.secUser) out.unshift({ who: 'sec', title: s.secTitle || 'Secretary', name: s.secName || B.name('users', s.secUser) });
   return out;
 };
 B.print = html => {
@@ -4195,7 +4202,7 @@ A.signoff = async key => {
 };
 A.unsign = key => { const s = secOf(key); if (s && s.by === B.session) { B.del('signoffs', s.id); B.log(`Took back the approval of ${A.titleOf(key)}`); A.refresh(key); } };
 
-const people = () => { const [c, s] = B.letterSigners(); return { c, s }; };
+const people = () => { const ps = B.letterSigners(); return { c: ps.find(p => p.who === 'chair'), s: ps.find(p => p.who === 'sec') }; };
 // printing or downloading a letter: whoever is signed in approves their own part, then it goes out once both have
 A.coGate = async (key, out, verb) => {
   if (!A.coNeeds(key)) return false;
@@ -6503,7 +6510,7 @@ B.views.settings = (root, arg) => {
   if (arg && ['access', 'org', 'company', 'money', 'hours', 'sync', 'backup'].includes(arg)) { tab = arg; history.replaceState(null, '', '#settings'); }
   const again = () => B.views.settings(root);
   let body = '';
-  if (tab === 'access') body = B.pinReset.panel() + access();
+  if (tab === 'access') body = '<div class="pinreq-srv"></div>' + B.pinReset.panel() + access();
   if (tab === 'org') body = B.orgUI.html();
   if (tab === 'company') body = U.form(COMPANY, S()) + `<button class="btn dark svf" style="margin-top:14px">Save</button>` + B.approve.sigPanel();
   if (tab === 'money') body = U.form(MONEY, S()) + `<h3>PAYE bands (monthly)</h3><p class="muted">2026 bands from ZRA. Update them when the 2027 budget changes them.</p><div class="form">${S().paye.map(([top, rate], i) => `<div class="f"><label>Up to (K)</label><input class="pt" data-i="${i}" value="${top == null || top === Infinity ? '' : top}" placeholder="No limit"></div><div class="f"><label>Rate (%)</label><input class="pr" data-i="${i}" value="${rate}"></div>`).join('')}</div><button class="btn dark svf" style="margin-top:14px">Save</button>`;
@@ -6512,7 +6519,7 @@ B.views.settings = (root, arg) => {
   if (tab === 'backup') body = `<p class="muted" style="margin-top:0">${B.sync.backend ? 'Everything is saved on this device and in the shared online system.' : 'Everything is saved on this device.'} Download a backup every week as well and keep it somewhere safe.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn dark bk">${B.ic('copy')}Download a backup</button><label class="btn ghost">Restore a backup<input type="file" accept=".bandachi,.json,application/json" class="rs" hidden></label><button class="btn ghost danger rsd">${B.sync.backend ? 'Refresh this device from the shared system' : 'Start again with sample data'}</button></div><h3 style="margin-top:26px">Sample data</h3><p class="muted" style="margin-top:0">The system now starts empty, ready for Bandachi's real records. For training, you can load made-up sample records and clear them again later. Real records are not touched.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost lsd">${B.ic('plus')}Load sample data</button><button class="btn ghost danger csd">Clear sample data</button><button class="btn ghost bsd">Bring back what was cleared on this device</button></div>`;
   root.innerHTML = U.band({ title: 'Settings', sub: 'Only the admin sees this page.' }) + `<div class="content"><div class="card"><div class="tools">${U.tabs([['access', 'People and access'], ['org', 'Departments'], ['company', 'Company'], ['money', 'Tax and rates'], ['hours', 'Work hours'], ['sync', 'Online sync'], ['backup', 'Backup']], tab)}</div>${body}</div></div>`;
   U.bindTabs(root, k => { tab = k; again(); });
-  B.pinReset.bindPanel(root, again);
+  B.pinReset.bindPanel(root, again); B.pinReset.srvPanel(root, again);
   if (tab === 'sync') B.syncUI.bindSettings(root, again);
   if (tab === 'org') B.orgUI.bind(root, again);
   if (tab === 'company') B.approve.bindSigPanel(root, again);
@@ -6530,7 +6537,7 @@ B.views.settings = (root, arg) => {
       if (e.target.value === '__new') { e.target.value = u.role; return roleSheet({ mods: ['dashboard'] }, again, nr => { u.role = nr.id; B.put('users', u); B.log(`${u.name} is now ${nr.name}`); again(); }); }
       u.role = e.target.value; B.save(); B.log(`${u.name} is now ${B.role(u)?.name}`); U.toast(`${u.name}: ${B.role(u)?.name}`); };
     U.$$('.sn', tr).forEach(c => (c.onchange = () => { u.sens = U.$$('.sn:checked', tr).map(x => x.dataset.k); B.save(); B.log(`${u.name}: sensitive access ${c.checked ? 'approved' : 'removed'} for ${c.dataset.k}`); U.toast(c.checked ? 'Approved' : 'Access removed'); }));
-    U.$('.um', tr).onclick = e => U.menu(e.currentTarget, [{ label: 'Reset PIN', icon: 'lock', fn: () => { u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); U.toast(`${u.name} will set a new PIN at next sign-in`); again(); } }, { label: u.active ? 'Switch off sign-in' : 'Switch sign-in back on', icon: u.active ? 'x' : 'check', fn: () => { u.active = !u.active; B.save(); again(); } }]);
+    U.$('.um', tr).onclick = e => U.menu(e.currentTarget, [{ label: 'Reset PIN', icon: 'lock', fn: () => B.pinReset.adminReset(u, again) }, { label: u.active ? 'Switch off sign-in' : 'Switch sign-in back on', icon: u.active ? 'x' : 'check', fn: () => { u.active = !u.active; B.save(); again(); } }]);
   });
   U.$$('.rolec', root).forEach(b => (b.onclick = () => { const r = B.get('roles', b.dataset.r); if (r.admin) return U.toast('The admin role always sees everything'); roleSheet(r, again); }));
   U.$$('.nr', root).forEach(b => b.addEventListener('click', () => roleSheet({ mods: ['dashboard'] }, again)));
@@ -7995,13 +8002,14 @@ B.gate = () => {
         try { if (!(await SB.auto())) throw new Error('no session'); key = await B.crypto.loginKey(p.id, d); r = await SB.login(p.id, key); } catch { r = null; }
         if (r === 'ok') { if (was !== p.id) B.sync.switchTo(was, p.id); return arrive(p, d, t => pd.say(t)); }
         if (r === 'wrong') return 'That PIN is not right.';
+        if (r === 'reset') return setReset(p, u, was);
         if (typeof r === 'string' && r.startsWith('locked:')) return `Too many wrong tries. Wait ${Math.ceil(+r.slice(7) / 60)} minute(s), then try again.`;
         if (r === 'inactive') return 'This account is switched off. Ask the admin.';
         if (r === 'no pin') {
           // first time with the server: the PIN this person already uses on their own device becomes their PIN everywhere
           if (was === p.id && u && (await localOk())) { try { await SB.setLogin(key); } catch {} B.log?.(`${u.name}'s PIN now works on every device`); enter(u); return ''; }
           if (was === p.id && u && !u.pinHash) return setFirst(p, u, d);
-          return `${first} has no PIN on the server yet. ${first} signs in once on the phone or computer they already use, then the PIN works on every device.`;
+          return `${first} has no PIN yet. Tap Forgot your PIN? below to ask the admin, then set one here once they approve.`;
         }
         if (r != null) return 'Could not sign in. Try again.';
       }
@@ -8014,7 +8022,23 @@ B.gate = () => {
       }
       return 'Connect to the internet to sign in.';
     }, pick);
+    if (server && p.id !== 'u_admin') B.pinReset?.serverButton(host, p, pd);
     return pd;
+  };
+  // the admin approved a new PIN: choose it twice, then sign in
+  const setReset = (p, u, was) => {
+    const easy = x => /^(\d)\1{4}$/.test(x) || '0123456789'.includes(x) || '9876543210'.includes(x), nm = String(p.name || '').split(' ')[0];
+    let first = '';
+    setTimeout(() => { const pp = pad(host, `${nm}, set your new PIN`, 'The admin approved a new PIN for you. Choose 5 digits. Only you know them.', async d => {
+      if (!first) { if (easy(d)) return 'Too easy to guess. Pick another five digits.'; first = d; U.$('h1', host).textContent = 'Type it once more'; return ''; }
+      if (d !== first) { first = ''; U.$('h1', host).textContent = `${nm}, set your new PIN`; return 'Those did not match. Start again.'; }
+      let r = null; try { r = await SB.pinSetReset(p.id, await B.crypto.loginKey(p.id, d)); } catch { r = null; }
+      if (r === 'not approved') return 'The approval has run out. Ask the admin again.';
+      if (r !== 'ok') return 'Could not save the new PIN. Check the internet and try again.';
+      if (was !== p.id) B.sync.switchTo(was, p.id);
+      return arrive(p, d, t => pp.say(t));
+    }, pick); }, 0);
+    return '';
   };
   // a person with no PIN at all yet (a new account on its own device): choose one, and it works everywhere
   const setFirst = (p, u, typed = '') => {
@@ -8107,6 +8131,41 @@ const R = B.pinReset = {
     U.$$('.pr-ok', root).forEach(b => (b.onclick = () => { const u = B.get('users', b.dataset.u); if (!u) return; R.approve(u); U.toast(`Approved. ${u.name} can set a new PIN within a day.`); again(); }));
     U.$$('.pr-no', root).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (!u) return; if (!(await U.dialog({ title: `Turn down ${u.name}'s request?`, text: 'Their PIN stays as it is. They can ask again.', ok: 'Turn down', danger: true }))) return; R.reject(u); again(); }));
   }
+};
+// with the server: the sign-in screen asks the server, and the admin approves there
+const SBx = () => (B.supa?.config?.() ? B.supa : null);
+R.serverButton = (host, p, pd) => {
+  if (!SBx() || U.$('.forgot', host)) return;
+  host.insertAdjacentHTML('beforeend', '<button class="btn ghost sm forgot" style="margin-top:12px">Forgot your PIN?</button>');
+  const b = U.$('.forgot', host);
+  b.onclick = async () => {
+    if (!(await U.dialog({ title: 'Ask the admin for a new PIN?', text: 'The admin gets your request. Once they approve it, tap your name here again and choose a new PIN. It works once, within a day.', ok: 'Send request' }))) return;
+    b.disabled = true; let r = null; try { await SBx().auto(); r = await SBx().pinAsk(p.id); } catch { r = null; }
+    if (r === 'approved') { pd.say(''); U.toast('The admin already approved a new PIN. Go back and tap your name.'); b.textContent = 'Approved: go back and tap your name'; return; }
+    if (r === 'asked') { b.textContent = 'Request sent to the admin'; U.toast('Request sent. Once the admin approves it, tap your name again.'); return; }
+    b.disabled = false; pd.say('Could not send the request. Check the internet and try again.');
+  };
+};
+// the admin resets a person's PIN on the server: the old one stops working and they choose a new one, within a day
+R.adminReset = async (u, again) => {
+  const sb = SBx();
+  if (!sb) { u.pinHash = ''; u.fails = 0; u.lockUntil = 0; B.save(); B.log(`Admin reset ${u.name}'s PIN`); U.toast(`${u.name} sets a new PIN at the next sign-in`); again?.(); return; }
+  if (!(await U.dialog({ title: `Reset ${u.name}'s PIN?`, text: `Their current PIN stops working now. Within the next day, ${u.name.split(' ')[0]} taps their name on the sign-in screen and chooses a new PIN. You never see it.`, ok: 'Reset PIN' }))) return;
+  let r = null; try { r = await sb.pinReset(u.id); } catch { r = null; }
+  if (r !== 'ok') return U.toast('Could not reset it. Check the internet and try again.');
+  u.pinHash = ''; u.fails = 0; u.lockUntil = 0; u.pinAsk = null; B.put('users', u); B.log(`Admin reset ${u.name}'s PIN`);
+  U.toast(`Done. ${u.name} can choose a new PIN within a day.`); again?.();
+};
+// requests waiting on the server, shown in Settings › Access
+R.srvPanel = async (root, again) => {
+  const box = U.$('.pinreq-srv', root), sb = SBx(); if (!box || !sb || !B.isAdmin()) return;
+  let rows = []; try { rows = (await sb.pinResets()) || []; } catch { return; }
+  const waiting = rows.filter(r => !r.until), open = rows.filter(r => r.until);
+  if (!rows.length) { box.innerHTML = ''; return; }
+  const nm = id => B.name('users', id);
+  box.innerHTML = `<div class="note warn" style="margin:0 0 16px"><b>PIN resets</b>${waiting.map(r => `<div class="li" style="margin-top:8px"><span class="t"><b>${E(nm(r.app_user))}</b><span>Forgot their PIN · asked ${E(B.d(String(r.asked_at).slice(0, 10)))}</span></span><button class="btn sm dark ps-ok" data-u="${E(r.app_user)}">Approve</button><button class="btn sm ghost ps-no" data-u="${E(r.app_user)}">Turn down</button></div>`).join('')}${open.map(r => `<div class="li" style="margin-top:8px"><span class="t"><b>${E(nm(r.app_user))}</b><span>Approved. They can choose a new PIN until ${E(new Date(r.until).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</span></span></div>`).join('')}</div>`;
+  U.$$('.ps-ok', box).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (u) await R.adminReset(u, again); }));
+  U.$$('.ps-no', box).forEach(b => (b.onclick = async () => { const u = B.get('users', b.dataset.u); if (!u || !(await U.dialog({ title: `Turn down ${u.name}'s request?`, text: 'Their PIN stays as it is. They can ask again.', ok: 'Turn down', danger: true }))) return; try { await sb.pinReject(u.id); } catch {} B.log(`Admin turned down a PIN reset for ${u.name}`); again(); }));
 };
 // the admin sees waiting requests in Needs attention
 const base = B.calc.alerts;
